@@ -1,0 +1,530 @@
+{
+  "name": "AERIS Voice Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "76eb41da-d6d7-5862-89eb-1c94779725b7",
+      "name": "Voice Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "aeris-voice"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c0",
+              "leftValue": "={{ !!($json.body && $json.body.audio) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "de22eb95-692a-5e0a-b6be-9e74f88a0ff8",
+      "name": "Has Recording?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [ { text: \"Transcribe this short voice command spoken to a smart-building assistant. The speaker uses English or Arabic (any dialect). Write exactly what was said, in the language spoken (Arabic in Arabic script). Words you may hear: lab, kitchen, mailroom, corridor, TV, light, lights, coffee machine, microwave, kettle, water dispenser, printer, fridge, temperature, humidity, pressure, power, door, turn on, turn off. Return only the transcript, with no quotes, labels or comments. If there is no speech, return an empty response.\" }, { inline_data: { mime_type: $('Voice Webhook').first().json.body.mime || 'audio/wav', data: $('Voice Webhook').first().json.body.audio } } ] }], generationConfig: { temperature: 0, maxOutputTokens: 1024 } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "c1dfc777-bfdb-5e82-8430-4f26775aaf37",
+      "name": "Transcribe (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        420,
+        140
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "SnbhGLqgqgbZojh1",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1200
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c3",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "28ea05f4-a5b2-5e03-8073-57431cf72df9",
+      "name": "Transcribed OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        620,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [ { text: \"Transcribe this short voice command spoken to a smart-building assistant. The speaker uses English or Arabic (any dialect). Write exactly what was said, in the language spoken (Arabic in Arabic script). Words you may hear: lab, kitchen, mailroom, corridor, TV, light, lights, coffee machine, microwave, kettle, water dispenser, printer, fridge, temperature, humidity, pressure, power, door, turn on, turn off. Return only the transcript, with no quotes, labels or comments. If there is no speech, return an empty response.\" }, { inline_data: { mime_type: $('Voice Webhook').first().json.body.mime || 'audio/wav', data: $('Voice Webhook').first().json.body.audio } } ] }], generationConfig: { temperature: 0, maxOutputTokens: 1024 } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d5a0274b-d708-5347-8e67-73344d82598a",
+      "name": "Transcribe (backup model)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        40
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "SnbhGLqgqgbZojh1",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1200
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================== AERIS Voice · Use Transcript =====================\n// Takes Gemini's transcription of the recorded audio and hands it to Parse Command as normal text.\nconst req = $(\"Voice Webhook\").first().json;\nconst r = $input.first().json || {};\nlet text = \"\";\nlet err = null;\ntry {\n  const parts = (((r.candidates || [])[0] || {}).content || {}).parts || [];\n  text = parts.map(p => p.text || \"\").join(\" \").trim();\n} catch (e) { err = String(e); }\nif (r.error) {\n  const e = r.error;\n  if (typeof e === \"string\") err = e;\n  else err = [e.httpCode || e.code || e.status, e.message, e.description].filter(Boolean).join(\" · \");\n  if (!err) err = JSON.stringify(e).slice(0, 300);\n}\nelse if (!text && r.promptFeedback && r.promptFeedback.blockReason) err = \"blocked: \" + r.promptFeedback.blockReason;\n\n// Gemini may wrap the answer in quotes or say there was no speech.\ntext = text.replace(/^[\"'“”«»]+|[\"'“”«»]+$/g, \"\").trim();\nif (/^\\(?(no speech|silence|inaudible|empty)\\)?\\.?$/i.test(text) || text === \"-\") text = \"\";\n\nconst body = { ...(req.body || {}) };\ndelete body.audio;\nbody.text = text;\nbody.transcribed = true;\nif (err) body.transcribe_error = err;\nreturn [{ json: { body, headers: req.headers || {} } }];\n"
+      },
+      "id": "5abd6358-c18d-556c-88fe-793c3bcf2bc1",
+      "name": "Use Transcript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================== AERIS Voice · Parse Command =====================\n// Turns a spoken/typed sentence (English or Arabic) into a structured command.\n// EDIT THE CONFIG BELOW: access key and Home Assistant entity IDs.\nconst CONFIG = {\n  // Must match the key saved in the AERIS Voice app (Settings). Leave \"\" to disable the check.\n  ACCESS_KEY: \"CHANGE_ME_BEFORE_USE\",\n\n  // Switchable devices. entity = Home Assistant entity_id, domain = light | switch.\n  // power = optional power sensor, occupancy = optional presence sensor for the same room.\n  DEVICES: [\n    { id: \"kitchen_light\", en: \"kitchen light\", ar: \"إضاءة المطبخ\", room: \"kitchen\", kind: \"light\",\n      entity: \"light.kitchen_light\", domain: \"light\", occupancy: \"binary_sensor.motion_kitchen_motion\" },\n    { id: \"lab_light\", en: \"lab light\", ar: \"إضاءة المختبر\", room: \"lab\", kind: \"light\",\n      entity: \"switch.lab\", domain: \"switch\", occupancy: \"binary_sensor.presence_sensor_fp2_cd17_presence_sensor_1\" },\n    { id: \"mailroom_light\", en: \"mailroom light\", ar: \"إضاءة غرفة البريد\", room: \"mailroom\", kind: \"light\",\n      entity: \"switch.mail_room\", domain: \"switch\", occupancy: \"binary_sensor.presence_sensor_fp2_185d_presence_sensor_1\" },\n    { id: \"tv\", en: \"corridor TV\", ar: \"تلفزيون الممر\", room: \"corridor\", kind: \"appliance\",\n      entity: \"switch.screen1_cooridor_plug_switch\", domain: \"switch\" },\n    // Smart plugs — check these switch names in Home Assistant (Settings → Entities) and correct them if needed.\n    { id: \"coffee\", en: \"coffee machine\", ar: \"ماكينة القهوة\", room: \"kitchen\", kind: \"appliance\",\n      entity: \"switch.coffee_machine\", domain: \"switch\", power: \"sensor.coffee_machine_energy_power\" },\n    { id: \"microwave\", en: \"microwave\", ar: \"الميكروويف\", room: \"kitchen\", kind: \"appliance\",\n      entity: \"switch.smart_plug_tasmota_1\", domain: \"switch\", power: \"sensor.smart_plug_tasmota_1_energy_power\" },\n    { id: \"water\", en: \"water dispenser\", ar: \"موزّع الماء\", room: \"kitchen\", kind: \"appliance\",\n      entity: \"switch.smart_plug_kettle\", domain: \"switch\", power: \"sensor.smart_plug_kettle_energy_power\" },\n    { id: \"kettle\", en: \"kettle\", ar: \"الغلاية\", room: \"kitchen\", kind: \"appliance\",\n      entity: \"switch.kettle\", domain: \"switch\", power: \"sensor.kettle_energy_power\" },\n    { id: \"printer\", en: \"printer\", ar: \"الطابعة\", room: \"mailroom\", kind: \"appliance\",\n      entity: \"switch.printer\", domain: \"switch\", power: \"sensor.printer_energy_power\" },\n  ],\n\n  SENSORS: {\n    temperature: \"sensor.lumi_lumi_sensor_ht_agl02_temperature\",\n    humidity: \"sensor.lumi_lumi_sensor_ht_agl02_humidity\",\n    pressure: \"sensor.lumi_lumi_sensor_ht_agl02_pressure\",\n    lab_door: \"binary_sensor.lab_open_close_door_opening\",\n  },\n  CLIMATE_SENSOR_ROOM: \"kitchen\", // the climate sensor is installed in the kitchen\n\n  ROOMS: {\n    kitchen: { en: \"kitchen\", ar: \"المطبخ\", occupancy: \"binary_sensor.motion_kitchen_motion\" },\n    lab: { en: \"lab\", ar: \"المختبر\", occupancy: \"binary_sensor.presence_sensor_fp2_cd17_presence_sensor_1\" },\n    mailroom: { en: \"mailroom\", ar: \"غرفة البريد\", occupancy: \"binary_sensor.presence_sensor_fp2_185d_presence_sensor_1\" },\n    corridor: { en: \"corridor\", ar: \"الممر\" },\n  },\n\n  // Ask before switching OFF a light or the TV while someone is detected in that room.\n  CONFIRM_WHEN_OCCUPIED: true,\n};\n\n// ---------- keyword tables (Arabic is matched after normalisation) ----------\nconst KW = {\n  devices: {\n    tv: [/\\btv\\b/, /\\btelevision\\b/, /\\bscreen\\b/, /\\bdisplay\\b/, /\\bsignage\\b/, /تلفزيون/, /تلفاز/, /شاشه/, /تي ?في/],\n    coffee: [/\\bcoffee\\b/, /قهوه/],\n    microwave: [/\\bmicro ?wave\\b/, /ميكروويف/, /مايكرويف/, /ميكرويف/],\n    water: [/\\bwater\\b/, /\\bdispenser\\b/, /\\bcooler\\b/, /موزع/, /براده/, /(^|\\s)(ال)?ماء(\\s|$)/, /مويه/],\n    kettle: [/\\bkettle\\b/, /غلايه/, /كتل/],\n    printer: [/\\bprint(er|ing)?\\b/, /طابعه/, /برنتر/],\n  },\n  fridge: [/\\bfridge\\b/, /\\brefrigerator\\b/, /ثلاجه/],\n  light: [/\\blights?\\b/, /\\blamps?\\b/, /\\blighting\\b/, /ضوء/, /اضواء/, /(^|\\s)(ال)?نور(\\s|$)/, /انوار/, /اضاءه/, /لمب/],\n  rooms: {\n    kitchen: [/\\bkitchen\\b/, /\\bpantry\\b/, /مطبخ/],\n    lab: [/\\blab\\b/, /\\blaboratory\\b/, /مختبر/, /معمل/, /(^|\\s)(ال)?لاب(\\s|$)/],\n    mailroom: [/\\bmail ?room\\b/, /\\bmail\\b/, /\\bpost ?room\\b/, /بريد/],\n    corridor: [/\\bcorridor\\b/, /\\bhall(way)?\\b/, /ممر/],\n  },\n  all: [/\\ball\\b/, /\\bevery\\b/, /\\beverything\\b/, /(^|\\s)كل(\\s|$)/, /جميع/],\n  off: [/\\boff\\b/, /\\bshut\\b/, /\\bstop\\b/, /\\bdisable\\b/, /\\bkill\\b/, /طفي/, /اطف/, /طف/, /سكر/, /وقف/, /اغلق/, /قفل/],\n  on: [/\\bon\\b/, /\\bstart\\b/, /\\benable\\b/, /\\bactivate\\b/, /شغل/, /ولع/, /تشغيل/, /افتح/],\n  commandVerb: [/\\bturn\\b/, /\\bswitch\\b/, /\\bshut\\b/, /\\bpower\\b/, /\\bstart\\b/, /\\bstop\\b/, /\\bput\\b/, /\\bkill\\b/, /\\benable\\b/, /\\bdisable\\b/,\n    /شغل/, /ولع/, /طفي/, /اطف/, /طف/, /سكر/, /وقف/, /اغلق/, /قفل/, /افتح/, /تشغيل/],\n  question: [/^(is|are|was|what|whats|how|which|does|do|can you tell|tell me|give me|check|show)\\b/, /\\?/, /^(هل|كم|ما|ماذا|شو|وش|ايش|اعطني|عطني)/],\n  temperature: [/\\btemp(erature)?\\b/, /\\bhot\\b/, /\\bcold\\b/, /\\bwarm\\b/, /\\bdegrees?\\b/, /حراره/, /برد/],\n  humidity: [/\\bhumid(ity)?\\b/, /\\bmoisture\\b/, /رطوبه/],\n  pressure: [/\\bpressure\\b/, /\\bhpa\\b/, /ضغط/],\n  power: [/\\bpower\\b/, /\\bwatts?\\b/, /\\bconsum/, /\\busing\\b/, /\\bdraw(ing)?\\b/, /\\benergy\\b/, /استهلاك/, /يستهلك/, /كهرب/, /واط/, /طاقه/],\n  occupancy: [/\\boccupied\\b/, /\\boccupancy\\b/, /\\banyone\\b/, /\\banybody\\b/, /\\bsomeone\\b/, /\\bsomebody\\b/, /\\bpeople\\b/, /\\bpresence\\b/, /\\bempty\\b/, /\\bvacant\\b/,\n    /(^|\\s)احد(\\s|$)/, /موجود/, /فاضي/, /فارغ/, /اشغال/, /ناس/],\n  door: [/\\bdoor\\b/, /باب/],\n  status: [/what'?s on\\b/, /what is on\\b/, /\\bstatus\\b/, /\\boverview\\b/, /\\bsummary\\b/, /what is running/, /what'?s running/, /left on/,\n    /الوضع/, /حاله/, /ملخص/, /شو شغال/, /ايش شغال/, /وش شغال/, /ماذا يعمل/, /ما الذي يعمل/, /ما اللي شغال/, /شو في شغال/, /ما هو الشغال/],\n  help: [/\\bhelp\\b/, /what can you do/, /\\bcommands\\b/, /مساعده/, /ماذا تستطيع/, /شو تقدر/],\n  yes: [/^(yes|yeah|yep|sure|confirm|ok|okay|do it|go ahead)\\b/, /^(نعم|ايوه|اي|اكيد|موافق|تمام|طيب)/],\n  no: [/^(no|nope|cancel|stop|never ?mind)\\b/, /^(لا|الغ|الغاء|خلاص)/],\n};\n\nfunction normalize(t) {\n  return String(t || \"\")\n    .toLowerCase()\n    .replace(/[ً-ْـ]/g, \"\")          // Arabic diacritics + tatweel\n    .replace(/[أإآ]/g, \"ا\").replace(/ة/g, \"ه\").replace(/ى/g, \"ي\").replace(/ؤ/g, \"و\").replace(/ئ/g, \"ي\")\n    .replace(/[’`]/g, \"'\").replace(/[^\\p{L}\\p{N}'?\\s]/gu, \" \")\n    .replace(/\\s+/g, \" \").trim();\n}\nconst any = (list, t) => list.some(re => re.test(t));\n\n// ---------- request ----------\nconst req = $input.first().json;\nconst body = req.body || {};\nconst headers = req.headers || {};\nconst rawText = String(body.text ?? body.command ?? body.q ?? \"\").trim();\nconst confirm = body.confirm === true || body.confirm === \"true\";\nconst key = String(body.key ?? headers[\"x-aeris-key\"] ?? \"\");\nconst lang = /[؀-ۿ]/.test(rawText) || body.lang === \"ar\" ? \"ar\" : \"en\";\n\nconst base = { config: CONFIG, text: rawText, lang, confirm, transcribed: !!body.transcribed, transcribe_error: body.transcribe_error || null };\n\nif (CONFIG.ACCESS_KEY && key !== CONFIG.ACCESS_KEY) {\n  return [{ json: { ...base, ok: false, intent: \"auth\", status_code: 401 } }];\n}\nif (!rawText) {\n  return [{ json: { ...base, ok: false, intent: \"empty\", status_code: 400 } }];\n}\n\nconst t = normalize(rawText);\n\n// ---------- help ----------\nif (any(KW.help, t)) return [{ json: { ...base, ok: true, intent: \"help\" } }];\n\n// ---------- which devices / rooms are mentioned ----------\nconst mentionedRooms = Object.keys(KW.rooms).filter(r => any(KW.rooms[r], t));\nconst mentionedDevices = Object.keys(KW.devices).filter(d => any(KW.devices[d], t));\nconst saysLight = any(KW.light, t);\nconst saysAll = any(KW.all, t);\nconst fridge = any(KW.fridge, t);\n\nconst isCommand = any(KW.commandVerb, t) && !/^(is|are)\\b/.test(t);\nconst wantsOff = any(KW.off, t);\nconst wantsOn = any(KW.on, t) && !wantsOff;\n\n// ---------- status overview ----------\nif (any(KW.status, t) && !isCommand) return [{ json: { ...base, ok: true, intent: \"status\" } }];\n\n// ---------- control ----------\nif (isCommand && (wantsOn || wantsOff)) {\n  if (fridge) return [{ json: { ...base, ok: true, intent: \"refuse_fridge\" } }];\n  const action = wantsOff ? \"off\" : \"on\";\n  let devices = [...mentionedDevices];\n  if (saysLight || (!devices.length && mentionedRooms.length)) {\n    const lightRooms = mentionedRooms.filter(r => r !== \"corridor\");\n    if (lightRooms.length) devices.push(...lightRooms.map(r => `${r}_light`));\n    else if (saysAll || !saysLight) devices.push(\"kitchen_light\", \"lab_light\", \"mailroom_light\");\n    else return [{ json: { ...base, ok: true, intent: \"clarify_room\", action } }];\n  }\n  if (!devices.length && saysAll) devices = CONFIG.DEVICES.filter(d => d.id !== \"water\").map(d => d.id);\n  devices = [...new Set(devices)].filter(id => CONFIG.DEVICES.some(d => d.id === id));\n  if (!devices.length) return [{ json: { ...base, ok: true, intent: \"clarify_device\", action } }];\n  return [{ json: { ...base, ok: true, intent: \"control\", action, devices } }];\n}\n\n// ---------- readings ----------\nconst readings = [];\nconst roomFor = mentionedRooms[0] || null;\nif (any(KW.temperature, t)) readings.push({ type: \"temperature\", room: roomFor });\nif (any(KW.humidity, t)) readings.push({ type: \"humidity\", room: roomFor });\nif (any(KW.pressure, t)) readings.push({ type: \"pressure\" });\nif (any(KW.door, t)) readings.push({ type: \"door\" });\nif (any(KW.occupancy, t)) {\n  const rooms = mentionedRooms.filter(r => CONFIG.ROOMS[r] && CONFIG.ROOMS[r].occupancy);\n  readings.push({ type: \"occupancy\", rooms: rooms.length ? rooms : [\"kitchen\", \"lab\", \"mailroom\"] });\n}\nif (any(KW.power, t)) {\n  const devs = mentionedDevices.length ? mentionedDevices : CONFIG.DEVICES.filter(d => d.power).map(d => d.id);\n  readings.push({ type: \"power\", devices: devs });\n}\n// \"Is the TV on?\" / \"Is the lab light on?\"\nif (!readings.length && (mentionedDevices.length || saysLight)) {\n  let devs = [...mentionedDevices];\n  if (saysLight) {\n    const lr = mentionedRooms.filter(r => r !== \"corridor\");\n    devs.push(...(lr.length ? lr : [\"kitchen\", \"lab\", \"mailroom\"]).map(r => `${r}_light`));\n  }\n  readings.push({ type: \"state\", devices: [...new Set(devs)] });\n}\nif (readings.length) return [{ json: { ...base, ok: true, intent: \"reading\", readings } }];\n\n// bare \"yes\"/\"no\" without a pending question\nif (any(KW.yes, t) || any(KW.no, t)) return [{ json: { ...base, ok: true, intent: \"nothing_pending\" } }];\n\nreturn [{ json: { ...base, ok: true, intent: \"unknown\" } }];\n"
+      },
+      "id": "7bff14ad-e2e5-5213-a72f-c4268cbdead7",
+      "name": "Parse Command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ ['control','reading','status'].includes($json.intent) && $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6c4284c9-7bb6-53a9-81d2-f3b5257ac312",
+      "name": "Needs Home Assistant?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "operation": "getAll",
+        "returnAll": true
+      },
+      "id": "a2af150d-ce75-5f97-a2a6-b5536bad5e5b",
+      "name": "Get All States",
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        200
+      ],
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================== AERIS Voice · Decide & Reply =====================\n// Uses the parsed command + all Home Assistant states to decide what to switch\n// and what to say back. Service calls are executed by the next node.\nconst P = $(\"Parse Command\").first().json;\nconst C = P.config;\nconst ar = P.lang === \"ar\";\n\n// ---------- Home Assistant states ----------\nconst states = {};\nlet haError = null;\nfor (const it of $input.all()) {\n  const j = it.json || {};\n  if (j.entity_id) states[j.entity_id] = j;\n  else if (j.error) haError = j.error.message || String(j.error);\n}\nconst haReachable = Object.keys(states).length > 0;\n\nconst dev = (id) => C.DEVICES.find(d => d.id === id);\nconst st = (entity) => (entity && states[entity]) ? states[entity] : null;\nconst isOn = (s) => s && [\"on\", \"open\", \"true\", \"home\", \"detected\", \"occupied\"].includes(String(s.state).toLowerCase());\nconst unavailable = (s) => !s || [\"unavailable\", \"unknown\", \"none\", \"\"].includes(String(s.state).toLowerCase());\nconst num = (s) => { const v = s ? Number(s.state) : NaN; return Number.isFinite(v) ? v : null; };\nconst unit = (s, fallback) => (s && s.attributes && s.attributes.unit_of_measurement) || fallback;\nconst fmt = (v, d = 1) => (Math.round(v * 10 ** d) / 10 ** d).toString();\nconst name = (d) => (ar ? d.ar : d.en);\nconst roomName = (r) => (C.ROOMS[r] ? (ar ? C.ROOMS[r].ar : C.ROOMS[r].en) : r);\nconst cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);\nconst join = (arr) => {\n  if (ar) return arr.join(\"، \");\n  return arr.length <= 1 ? arr.join(\"\") : arr.slice(0, -1).join(\", \") + \" and \" + arr[arr.length - 1];\n};\n\nconst out = { ok: true, lang: P.lang, intent: P.intent, text: P.text, reply: \"\", actions: [], readings: [], needs_confirm: false, status_code: 200 };\nconst calls = [];\n\nfunction say(en, arText) { out.reply = ar ? arText : en; }\n\n// ---------- simple intents ----------\nif (P.intent === \"auth\") {\n  out.ok = false; out.status_code = 401;\n  say(\"Access denied: the access key in the app does not match the workflow.\", \"رمز الدخول غير صحيح. تحقّق من الإعدادات في التطبيق.\");\n} else if (P.intent === \"empty\") {\n  out.ok = false; out.status_code = 400;\n  if (P.transcribe_error) {\n    const e = String(P.transcribe_error);\n    let en = \"I couldn't turn the recording into text. Try again, or type the command.\", a = \"تعذّر تحويل التسجيل إلى نص. حاول مرة أخرى أو اكتب الأمر.\";\n    if (/503|UNAVAILABLE|overloaded|high demand|Service unavailable|try again later/i.test(e)) { en = \"Gemini is very busy right now, so I couldn't transcribe that. Please try again in a moment.\"; a = \"خدمة Gemini مشغولة جداً الآن. حاول مرة أخرى بعد لحظات.\"; }\n    else if (/429|quota|RESOURCE_EXHAUSTED|rate limit/i.test(e)) { en = \"The Gemini key has run out of free requests for now. Wait a minute and try again, or use another Gemini key in n8n.\"; a = \"انتهت الطلبات المجانية لمفتاح Gemini مؤقتاً. انتظر دقيقة وحاول مرة أخرى.\"; }\n    else if (/credential/i.test(e)) { en = \"The Transcribe (Gemini) step in n8n has no credential. Open it and select your Gemini credential.\"; a = \"خطوة Transcribe (Gemini) في n8n بلا بيانات اعتماد. اختر بيانات Gemini.\"; }\n    else if (/40[13]|API key|PERMISSION_DENIED|forbidden|unauthori/i.test(e)) { en = \"Gemini rejected the API key. Check the Gemini credential used by the Transcribe (Gemini) step.\"; a = \"رفض Gemini مفتاح الـ API. تحقّق من بيانات الاعتماد.\"; }\n    else if (/404|not found|is not supported/i.test(e)) { en = \"That Gemini model isn't available for this key. In the Transcribe (Gemini) step, change gemini-flash-latest in the URL to gemini-2.5-flash.\"; a = \"نموذج Gemini غير متاح لهذا المفتاح. غيّر اسم النموذج في خطوة Transcribe.\"; }\n    else if (/timeout|timed out|ETIMEDOUT|ECONN/i.test(e)) { en = \"Gemini took too long to answer. Try again.\"; a = \"استغرق Gemini وقتاً طويلاً. حاول مرة أخرى.\"; }\n    else if (/audio|inline_data|invalid argument|400/i.test(e)) { en = \"Gemini couldn't read the recording. Try again, speaking a little closer to the phone.\"; a = \"لم يتمكّن Gemini من قراءة التسجيل. حاول مرة أخرى.\"; }\n    say(en, a);\n    out.error = e;\n  } else say(\"I didn't hear anything. Try again.\", \"لم أسمع شيئاً. حاول مرة أخرى.\");\n} else if (P.intent === \"help\") {\n  say('You can say: \"turn off the lab light\", \"switch on the corridor TV\", \"what is the temperature?\", \"is anyone in the mailroom?\", \"how much power is the printer using?\" or \"what\\'s on right now?\"',\n      'يمكنك أن تقول: \"أطفئ إضاءة المختبر\"، \"شغّل تلفزيون الممر\"، \"كم درجة الحرارة؟\"، \"هل يوجد أحد في غرفة البريد؟\" أو \"ما الذي يعمل الآن؟\"');\n} else if (P.intent === \"refuse_fridge\") {\n  say(\"For safety, the fridge can't be switched by voice.\", \"حفاظاً على السلامة، لا يمكن التحكم بالثلاجة صوتياً.\");\n} else if (P.intent === \"clarify_room\") {\n  say(\"Which lights: kitchen, lab or mailroom? You can also say \\\"all lights\\\".\", \"أي إضاءة: المطبخ أم المختبر أم غرفة البريد؟ أو قل \\\"كل الإضاءة\\\".\");\n} else if (P.intent === \"clarify_device\") {\n  say(\"Which device? For example the lab light, the corridor TV, the coffee machine or the printer.\", \"أي جهاز؟ مثلاً إضاءة المختبر، تلفزيون الممر، ماكينة القهوة أو الطابعة.\");\n} else if (P.intent === \"nothing_pending\") {\n  say(\"There's nothing waiting for confirmation. What would you like to do?\", \"لا يوجد طلب بانتظار التأكيد. ماذا تريد أن تفعل؟\");\n} else if (P.intent === \"unknown\") {\n  say('Sorry, I didn\\'t get that. Try \"turn off the lab light\" or \"what is the humidity?\"', 'لم أفهم الطلب. جرّب مثلاً: \"أطفئ إضاءة المختبر\" أو \"كم الرطوبة؟\"');\n} else if (!haReachable) {\n  out.ok = false; out.status_code = 502;\n  say(\"I can't reach Home Assistant right now. Check that it is online and that n8n can connect to it.\", \"لا أستطيع الاتصال بـ Home Assistant حالياً. تأكّد أنه متصل.\");\n  out.error = haError;\n\n// ---------- control ----------\n} else if (P.intent === \"control\") {\n  const action = P.action;\n  const done = [], already = [], missing = [], blocked = [], occupiedRooms = new Set();\n  for (const id of P.devices) {\n    const d = dev(id);\n    const s = st(d.entity);\n    if (!s) { missing.push(d); continue; }\n    if (unavailable(s)) { blocked.push(d); continue; }\n    const on = isOn(s);\n    if ((action === \"on\" && on) || (action === \"off\" && !on)) { already.push(d); continue; }\n    if (action === \"off\" && C.CONFIRM_WHEN_OCCUPIED && !P.confirm && (d.kind === \"light\" || d.id === \"tv\")) {\n      const occ = st(d.occupancy || (C.ROOMS[d.room] && C.ROOMS[d.room].occupancy));\n      if (occ && isOn(occ)) { occupiedRooms.add(d.room); out.needs_confirm = true; out.pending_devices = (out.pending_devices || []).concat(d.id); continue; }\n    }\n    calls.push({ device: d, domain: d.domain, service: action === \"on\" ? \"turn_on\" : \"turn_off\", entity_id: d.entity });\n    done.push(d);\n  }\n  const parts = [];\n  if (done.length) parts.push(ar ? `تم ${action === \"on\" ? \"تشغيل\" : \"إطفاء\"} ${join(done.map(name))}.` : `${cap(join(done.map(name)))} turned ${action}.`);\n  if (already.length) parts.push(ar ? `${join(already.map(name))} ${action === \"on\" ? \"يعمل\" : \"مطفأ\"} بالفعل.` : `${cap(join(already.map(name)))} ${already.length > 1 ? \"are\" : \"is\"} already ${action}.`);\n  if (blocked.length) parts.push(ar ? `${join(blocked.map(name))} غير متاح حالياً.` : `${cap(join(blocked.map(name)))} ${blocked.length > 1 ? \"are\" : \"is\"} unavailable right now.`);\n  if (missing.length) parts.push(ar ? `لم أجد ${join(missing.map(name))} في Home Assistant.` : `I can't find the ${join(missing.map(name))} in Home Assistant (check its entity ID in the workflow settings).`);\n  if (out.needs_confirm) {\n    const rooms = join([...occupiedRooms].map(roomName));\n    const devs = join(out.pending_devices.map(id => name(dev(id))));\n    parts.push(ar ? `يوجد شخص في ${rooms} الآن. هل تريد إطفاء ${devs} على أي حال؟` : `Someone is in the ${rooms} right now. Turn off the ${devs} anyway?`);\n    out.confirm_text = P.text;\n  }\n  out.reply = parts.join(\" \");\n  out.actions = [...done.map(d => ({ device: d.en, entity_id: d.entity, service: action === \"on\" ? \"turn_on\" : \"turn_off\", result: \"pending\" })),\n    ...already.map(d => ({ device: d.en, entity_id: d.entity, result: `already ${action}` })),\n    ...blocked.map(d => ({ device: d.en, entity_id: d.entity, result: \"unavailable\" })),\n    ...missing.map(d => ({ device: d.en, entity_id: d.entity, result: \"not found\" }))];\n\n// ---------- readings ----------\n} else if (P.intent === \"reading\") {\n  const parts = [];\n  for (const r of P.readings) {\n    if (r.type === \"temperature\" || r.type === \"humidity\" || r.type === \"pressure\") {\n      const s = st(C.SENSORS[r.type]);\n      const v = num(s);\n      const label = { temperature: [\"temperature\", \"درجة الحرارة\"], humidity: [\"humidity\", \"الرطوبة\"], pressure: [\"air pressure\", \"الضغط الجوي\"] }[r.type];\n      const u = r.type === \"temperature\" ? \"°C\" : r.type === \"humidity\" ? \"%\" : unit(s, \"hPa\");\n      if (v === null) { parts.push(ar ? `قراءة ${label[1]} غير متاحة حالياً.` : `The ${label[0]} reading is unavailable right now.`); continue; }\n      out.readings.push({ type: r.type, value: Number(fmt(v)), unit: u, entity_id: C.SENSORS[r.type] });\n      const proxy = r.room && r.room !== C.CLIMATE_SENSOR_ROOM;\n      const spokenUnit = ar ? { \"°C\": \"درجة مئوية\", \"%\": \"بالمئة\" }[u] || u : { \"°C\": \"degrees Celsius\", \"%\": \"percent\" }[u] || u;\n      if (ar) parts.push(`${label[1]} ${fmt(v)} ${spokenUnit}${proxy ? ` (حسب حسّاس ${roomName(C.CLIMATE_SENSOR_ROOM)}، لأن ${roomName(r.room)} لا يحتوي على حسّاس خاص)` : \"\"}.`);\n      else parts.push(`The ${label[0]} is ${fmt(v)} ${spokenUnit}${proxy ? ` (from the ${roomName(C.CLIMATE_SENSOR_ROOM)} sensor; the ${roomName(r.room)} has no climate sensor of its own)` : \"\"}.`);\n    } else if (r.type === \"door\") {\n      const s = st(C.SENSORS.lab_door);\n      if (unavailable(s)) { parts.push(ar ? \"حسّاس باب المختبر غير متاح.\" : \"The lab door sensor is unavailable.\"); continue; }\n      out.readings.push({ type: \"door\", value: isOn(s) ? \"open\" : \"closed\", entity_id: C.SENSORS.lab_door });\n      parts.push(ar ? `باب المختبر ${isOn(s) ? \"مفتوح\" : \"مغلق\"}.` : `The lab door is ${isOn(s) ? \"open\" : \"closed\"}.`);\n    } else if (r.type === \"occupancy\") {\n      const occ = [], empty = [], na = [];\n      for (const room of r.rooms) {\n        const s = st(C.ROOMS[room] && C.ROOMS[room].occupancy);\n        if (unavailable(s)) na.push(room); else (isOn(s) ? occ : empty).push(room);\n        if (!unavailable(s)) out.readings.push({ type: \"occupancy\", room, value: isOn(s) ? \"occupied\" : \"empty\" });\n      }\n      if (occ.length) parts.push(ar ? `يوجد أشخاص في ${join(occ.map(roomName))}.` : `Someone is in the ${join(occ.map(roomName))}.`);\n      if (empty.length) parts.push(ar ? `لا يوجد أحد في ${join(empty.map(roomName))}.` :`The ${join(empty.map(roomName))} ${empty.length > 1 ? \"are\" : \"is\"} empty.`);\n      if (na.length) parts.push(ar ? `حسّاس الحضور في ${join(na.map(roomName))} غير متاح.` : `The presence sensor in the ${join(na.map(roomName))} is unavailable.`);\n    } else if (r.type === \"power\") {\n      const items = [];\n      for (const id of r.devices) {\n        const d = dev(id);\n        if (!d) continue;\n        const ps = st(d.power), v = num(ps);\n        if (v === null) {\n          const s = st(d.entity);\n          if (r.devices.length === 1) items.push(ar ? `لا يوجد قياس طاقة لـ ${name(d)}${s && !unavailable(s) ? `، وهو ${isOn(s) ? \"يعمل\" : \"مطفأ\"}` : \"\"}` : `there's no power reading for the ${name(d)}${s && !unavailable(s) ? `; it is ${isOn(s) ? \"on\" : \"off\"}` : \"\"}`);\n          continue;\n        }\n        out.readings.push({ type: \"power\", device: d.en, value: Number(fmt(v)), unit: \"W\", entity_id: d.power });\n        const w = v < 10 ? fmt(v, 1) : fmt(v, 0);\n        items.push(ar ? `${name(d)} ${w} واط` : `the ${name(d)} is using ${w} ${w === \"1\" ? \"watt\" : \"watts\"}`);\n      }\n      if (items.length) parts.push(ar ? `استهلاك الطاقة: ${join(items)}.` : cap(join(items)) + \".\");\n      else parts.push(ar ? \"قراءات الطاقة غير متاحة حالياً.\" : \"No power readings are available right now.\");\n    } else if (r.type === \"state\") {\n      const on = [], off = [], na = [];\n      for (const id of r.devices) {\n        const d = dev(id); if (!d) continue;\n        const s = st(d.entity);\n        if (unavailable(s)) na.push(d); else (isOn(s) ? on : off).push(d);\n        if (!unavailable(s)) out.readings.push({ type: \"state\", device: d.en, value: isOn(s) ? \"on\" : \"off\", entity_id: d.entity });\n      }\n      if (on.length) parts.push(ar ? `${join(on.map(name))} ${on.length > 1 ? \"تعمل\" : \"يعمل\"}.` : `${cap(join(on.map(name)))} ${on.length > 1 ? \"are\" : \"is\"} on.`);\n      if (off.length) parts.push(ar ? `${join(off.map(name))} ${off.length > 1 ? \"مطفأة\" : \"مطفأ\"}.` : `${cap(join(off.map(name)))} ${off.length > 1 ? \"are\" : \"is\"} off.`);\n      if (na.length) parts.push(ar ? `${join(na.map(name))} غير متاح.` : `${cap(join(na.map(name)))} ${na.length > 1 ? \"are\" : \"is\"} unavailable.`);\n    }\n  }\n  out.reply = parts.join(\" \");\n\n// ---------- status overview ----------\n} else if (P.intent === \"status\") {\n  const onList = [];\n  for (const d of C.DEVICES) {\n    const s = st(d.entity);\n    if (!s || unavailable(s) || !isOn(s)) continue;\n    const v = num(st(d.power));\n    onList.push(v !== null ? (ar ? `${name(d)} (${fmt(v, 0)} واط)` : `${name(d)} (${fmt(v, 0)} W)`) : name(d));\n    out.readings.push({ type: \"state\", device: d.en, value: \"on\", power_w: v });\n  }\n  const tv = num(st(C.SENSORS.temperature)), hv = num(st(C.SENSORS.humidity));\n  const occupied = Object.keys(C.ROOMS).filter(r => { const s = st(C.ROOMS[r].occupancy); return s && isOn(s); });\n  const parts = [];\n  parts.push(onList.length ? (ar ? `يعمل الآن: ${join(onList)}.` : `On right now: ${join(onList)}.`) : (ar ? \"كل الأجهزة مطفأة.\" : \"Everything is off.\"));\n  if (tv !== null || hv !== null) parts.push(ar ? `الحرارة ${tv !== null ? fmt(tv) + \" درجة\" : \"غير متاحة\"}، والرطوبة ${hv !== null ? fmt(hv) + \"%\" : \"غير متاحة\"}.` : `Temperature ${tv !== null ? fmt(tv) + \" °C\" : \"n/a\"}, humidity ${hv !== null ? fmt(hv) + \" %\" : \"n/a\"}.`);\n  parts.push(occupied.length ? (ar ? `يوجد أشخاص في ${join(occupied.map(roomName))}.` : `People detected in the ${join(occupied.map(roomName))}.`) : (ar ? \"لا يوجد أحد في الغرف.\" : \"No one is detected in the rooms.\"));\n  out.reply = parts.join(\" \");\n}\n\nif (!calls.length) return [{ json: { ...out, call: false } }];\nreturn calls.map(c => ({ json: { ...out, call: true, domain: c.domain, service: c.service, entity_id: c.entity_id, device_id: c.device.id } }));\n"
+      },
+      "id": "40e893aa-da95-538c-baa2-a1fcd8e9223a",
+      "name": "Decide & Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.call }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4f84edf9-bf44-59d7-9e8c-c75b41d3e84e",
+      "name": "Switch Devices?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "={{ $json.domain }}",
+        "service": "={{ $json.service }}",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "={{ $json.entity_id }}"
+            }
+          ]
+        }
+      },
+      "id": "ff336cbf-c1cf-59e9-9b18-4faf870c8cc2",
+      "name": "Call HA Service",
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        2340,
+        200
+      ],
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================== AERIS Voice · Build Response =====================\n// Merges the Home Assistant service-call results back into the reply.\nconst decided = $(\"Decide & Reply\").all().map(i => i.json);\nconst d0 = decided[0] || {};\nconst ar = d0.lang === \"ar\";\nconst results = $input.all();\n\nconst failed = [];\nif (d0.call) {\n  results.forEach((r, idx) => {\n    const j = r.json || {};\n    const src = (r.pairedItem && typeof r.pairedItem.item === \"number\") ? decided[r.pairedItem.item] : decided[idx];\n    if (j.error && src) failed.push(src.entity_id);\n  });\n}\n\nconst actions = (d0.actions || []).map(a => {\n  if (a.result !== \"pending\") return a;\n  return { ...a, result: failed.includes(a.entity_id) ? \"failed\" : \"done\" };\n});\n\nlet reply = d0.reply || \"\";\nif (failed.length) {\n  const names = actions.filter(a => a.result === \"failed\").map(a => a.device).join(\", \");\n  reply += ar ? ` تعذّر تنفيذ الأمر على: ${names}.` : ` But Home Assistant rejected the command for: ${names}.`;\n}\n\nreturn [{\n  json: {\n    response: {\n      ok: d0.ok !== false && failed.length === 0,\n      reply,\n      lang: d0.lang || \"en\",\n      intent: d0.intent,\n      heard: d0.text || \"\",\n      actions,\n      readings: d0.readings || [],\n      needs_confirm: !!d0.needs_confirm,\n      confirm_text: d0.confirm_text || null,\n      status_code: d0.status_code || 200,\n      error: d0.error || null,\n      time: new Date().toISOString(),\n    },\n  },\n}];\n"
+      },
+      "id": "e922dc7c-a125-5737-a366-6123aa2f25bf",
+      "name": "Build Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.response) }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "id": "abde9565-3aea-5e8d-8762-d8caedbe5219",
+      "name": "Reply to App",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2780,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Voice Webhook": {
+      "main": [
+        [
+          {
+            "node": "Has Recording?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Recording?": {
+      "main": [
+        [
+          {
+            "node": "Transcribe (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Transcribed OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribed OK?": {
+      "main": [
+        [
+          {
+            "node": "Use Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Transcribe (backup model)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe (backup model)": {
+      "main": [
+        [
+          {
+            "node": "Use Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Transcript": {
+      "main": [
+        [
+          {
+            "node": "Parse Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Command": {
+      "main": [
+        [
+          {
+            "node": "Needs Home Assistant?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Home Assistant?": {
+      "main": [
+        [
+          {
+            "node": "Get All States",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decide & Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All States": {
+      "main": [
+        [
+          {
+            "node": "Decide & Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide & Reply": {
+      "main": [
+        [
+          {
+            "node": "Switch Devices?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Devices?": {
+      "main": [
+        [
+          {
+            "node": "Call HA Service",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call HA Service": {
+      "main": [
+        [
+          {
+            "node": "Build Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Response": {
+      "main": [
+        [
+          {
+            "node": "Reply to App",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

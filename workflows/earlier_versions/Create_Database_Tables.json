@@ -1,0 +1,70 @@
+{
+  "name": "AERIS \u2013 Create database tables (run once)",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "7b0e2a41-1c1a-4c55-9a51-0d6f1f0a0001",
+      "name": "Run once"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- =====================================================================\n--  AERIS \u2014 shared database for the Home Assistant data and the 3 models\n--  Run once on the MySQL server used by your n8n \"MySQL account\" credential.\n--  (Your existing AgentLogs table is not touched.)\n-- =====================================================================\n\n-- 1) Sensor history: one row per room every 10 minutes (room 0 = corridor / shared devices)\nCREATE TABLE IF NOT EXISTS sensor_readings (\n  id                    BIGINT AUTO_INCREMENT PRIMARY KEY,\n  ts                    DATETIME     NOT NULL,          -- local time (Asia/Dubai)\n  room_id               TINYINT      NOT NULL,          -- 1 Kitchen, 2 Lab, 3 Mailroom, 0 shared\n  temperature           DECIMAL(5,2) NULL,\n  humidity              DECIMAL(5,2) NULL,\n  pressure              DECIMAL(7,2) NULL,\n  climate_source        VARCHAR(8)   NULL,              -- own | proxy (borrowed from the Kitchen sensor) | none\n  occupied              TINYINT      NULL,\n  occupied_changed_min  INT          NULL,              -- minutes since presence last changed\n  light_on              TINYINT      NULL,\n  light_changed_min     INT          NULL,\n  door_open             TINYINT      NULL,\n  door_changed_min      INT          NULL,\n  ac_on                 TINYINT      NULL,\n  ac_setpoint           DECIMAL(4,1) NULL,\n  tv_on                 TINYINT      NULL,\n  p_coffee              DECIMAL(8,2) NULL,              -- appliance power in W\n  p_microwave           DECIMAL(8,2) NULL,\n  p_water               DECIMAL(8,2) NULL,\n  p_fridge              DECIMAL(8,2) NULL,\n  p_kettle              DECIMAL(8,2) NULL,\n  p_printer             DECIMAL(8,2) NULL,\n  total_power_w         DECIMAL(9,2) NULL,\n  unavailable           VARCHAR(255) NULL,              -- entities that were offline\n  source                VARCHAR(10)  NOT NULL DEFAULT 'live',   -- live | backfill\n  UNIQUE KEY uq_room_ts (room_id, ts),\n  KEY idx_ts (ts)\n);\n\n-- 2) Every prediction of every model (Regression, LSTM, Agentic AI) \u2014 scored later against the real reading\nCREATE TABLE IF NOT EXISTS model_predictions (\n  id                  BIGINT AUTO_INCREMENT PRIMARY KEY,\n  made_at             DATETIME     NOT NULL,\n  target_at           DATETIME     NOT NULL,\n  room_id             TINYINT      NOT NULL,\n  model               VARCHAR(10)  NOT NULL,            -- ridge | lstm | agentic\n  temperature         DECIMAL(5,2) NULL,\n  humidity            DECIMAL(5,2) NULL,\n  temperature_status  VARCHAR(20)  NULL,\n  humidity_status     VARCHAR(20)  NULL,\n  method              VARCHAR(80)  NULL,\n  chosen              TINYINT      NOT NULL DEFAULT 0,  -- 1 = the Model Selector followed this model\n  source              VARCHAR(12)  NOT NULL DEFAULT 'schedule',\n  KEY idx_score (model, room_id, target_at)\n);\n\n-- 3) What the Model Selector chose, and why\nCREATE TABLE IF NOT EXISTS model_selection (\n  id              BIGINT AUTO_INCREMENT PRIMARY KEY,\n  ts              DATETIME     NOT NULL,\n  target_at       DATETIME     NOT NULL,\n  room_id         TINYINT      NOT NULL,\n  chosen_model    VARCHAR(10)  NOT NULL,\n  confidence      DECIMAL(4,2) NULL,\n  reason          VARCHAR(500) NULL,\n  decided_by      VARCHAR(60)  NULL,                    -- selector agent | rules\n  ridge_temp      DECIMAL(5,2) NULL,\n  lstm_temp       DECIMAL(5,2) NULL,\n  agentic_temp    DECIMAL(5,2) NULL,\n  final_temp      DECIMAL(5,2) NULL,\n  final_hum       DECIMAL(5,2) NULL,\n  recommendation  VARCHAR(1000) NULL,\n  KEY idx_ts (ts)\n);\n\n-- 4) Anomalies found (rules + Anomaly Agent)\nCREATE TABLE IF NOT EXISTS anomalies (\n  id            BIGINT AUTO_INCREMENT PRIMARY KEY,\n  ts            DATETIME     NOT NULL,\n  room_id       TINYINT      NULL,\n  severity      VARCHAR(10)  NULL,\n  title         VARCHAR(250) NULL,\n  likely_cause  VARCHAR(60)  NULL,\n  explanation   VARCHAR(1000) NULL,\n  check_first   VARCHAR(250) NULL,\n  detected_by   VARCHAR(20)  NULL,\n  KEY idx_ts (ts)\n);\n\n-- 5) Every device decision and what the Safety Guard did with it\nCREATE TABLE IF NOT EXISTS agent_decisions (\n  id             BIGINT AUTO_INCREMENT PRIMARY KEY,\n  ts             DATETIME     NOT NULL,\n  room_id        TINYINT      NULL,\n  entity_id      VARCHAR(100) NULL,\n  action         VARCHAR(30)  NULL,\n  value          DECIMAL(5,1) NULL,\n  reason         VARCHAR(500) NULL,\n  confidence     DECIMAL(4,2) NULL,\n  decided_by     VARCHAR(20)  NULL,                     -- agent | rules\n  approved       TINYINT      NOT NULL DEFAULT 0,\n  reject_reason  VARCHAR(250) NULL,\n  status         VARCHAR(40)  NULL,                     -- executed | blocked | recommended \u2026\n  KEY idx_ts (ts)\n);\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        260,
+        0
+      ],
+      "id": "7b0e2a41-1c1a-4c55-9a51-0d6f1f0a0002",
+      "name": "Create AERIS tables",
+      "credentials": {
+        "mySql": {
+          "id": "zR4XF5tm39njrlyA",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Run once\nClick **Execute workflow**. It creates the 5 AERIS tables in the database of your \"MySQL account\" credential (the same one your workflows already use). Safe to run again: existing tables are left alone.",
+        "height": 220,
+        "width": 460
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -260
+      ],
+      "id": "7b0e2a41-1c1a-4c55-9a51-0d6f1f0a0003",
+      "name": "Note"
+    }
+  ],
+  "connections": {
+    "Run once": {
+      "main": [
+        [
+          {
+            "node": "Create AERIS tables",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}

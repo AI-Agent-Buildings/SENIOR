@@ -1,0 +1,2618 @@
+{
+  "name": "Home Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "homeassistant",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -2432,
+        272
+      ],
+      "id": "d423aec7-8651-4429-be7d-28f46bb3915c",
+      "name": "Webhook",
+      "webhookId": "9c0cc96e-4721-4958-b1c6-c2059d40e972"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "23722c15-51a8-4ed2-98aa-6ab2a9bb7dd3",
+                    "leftValue": "={{ $json.body.room }}",
+                    "rightValue": "general",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.room }}",
+                    "rightValue": "kitchen",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "aee657b6-f36f-4dae-bdf3-500da6e31530"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "622eede1-2153-45e9-bfd3-ff5d76ec0187",
+                    "leftValue": "={{ $json.body.room }}",
+                    "rightValue": "lab",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "5cfcdef2-73e7-435b-ad78-453d8778778b",
+                    "leftValue": "={{ $json.body.room }}",
+                    "rightValue": "={{ \"mail\" || \"main\" }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "59daa4c4-2dfe-4b4e-be70-7159a7fbdc17",
+                    "leftValue": "={{ $json.body.room }}",
+                    "rightValue": "all",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "9a2d3dad-9919-4a7e-9609-77308b06e935",
+                    "leftValue": "={{ $json.body.type }}",
+                    "rightValue": "get",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "ignoreCase": true
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -2144,
+        -48
+      ],
+      "id": "3fcbaf00-8cb8-4059-ba50-e8892ebf7d71",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The light of the kitchen is already {{ $json.state }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        336
+      ],
+      "id": "9238d0f9-ed6e-4dd1-9765-248e7adf9647",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5b89a34a-c558-4593-b32d-f9c7e7cec4f1",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "={{ $('Webhook').item.json.body.content}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        192,
+        464
+      ],
+      "id": "036c758a-9e99-4751-852e-57e915f02784",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "light.kitchen_light"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        16,
+        464
+      ],
+      "id": "70a9f468-c0ba-432b-975f-1741d50e816d",
+      "name": "Kitchen State",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=Now the light of the kitchen is {{ $('Webhook').item.json.body.state }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1328,
+        560
+      ],
+      "id": "7f74dbb2-d035-4cc7-8e3d-349cd7fcad53",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f1c8f16e-c545-40d6-827f-848ce8ede903",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "on",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "98d3a492-e535-42ef-9af1-d7ecf8737d89",
+              "leftValue": "={{ $('Webhook').item.json.body.content}}",
+              "rightValue": "off",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        640,
+        544
+      ],
+      "id": "547d5f21-80aa-4fbf-80eb-a776deb53856",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "binary_sensor.motion_kitchen_motion"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        464,
+        544
+      ],
+      "id": "2f45505f-a6e8-4020-8dc6-33d69b33b58f",
+      "name": "Kitchen sensor state",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=I cannot switch off the light of the kitchen, it seems that someone is inside.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        432
+      ],
+      "id": "99743346-1254-4616-b546-cc2516d6b360",
+      "name": "Respond to Webhook2"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The light of the lab is already {{ $json.state }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        816
+      ],
+      "id": "5303506d-a307-4508-b58b-7a7c37ee2066",
+      "name": "Respond to Webhook3"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5b89a34a-c558-4593-b32d-f9c7e7cec4f1",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "={{ $('Webhook').item.json.body.content}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        192,
+        944
+      ],
+      "id": "6c368388-bdd1-4c30-a6c7-0b68f3145fb6",
+      "name": "If2"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=Now the light of the lab is {{ $('Webhook').item.json.body.state }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        1104
+      ],
+      "id": "db7d947e-ec92-47fc-8c3e-fd5c3832f5a2",
+      "name": "Respond to Webhook4"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f1c8f16e-c545-40d6-827f-848ce8ede903",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "on",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "98d3a492-e535-42ef-9af1-d7ecf8737d89",
+              "leftValue": "={{ $('Webhook').item.json.body.content}}",
+              "rightValue": "off",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        1072
+      ],
+      "id": "283bf89f-3f00-4b83-be36-2ae294242127",
+      "name": "If3"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=I cannot switch off the light of the lab, it seems that someone is inside.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        912
+      ],
+      "id": "98e9c3f2-a3e3-4222-aa24-bab0d751aaf5",
+      "name": "Respond to Webhook5"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The light of the mail room is already {{ $json.state }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        1296
+      ],
+      "id": "33662552-eedd-4d6f-ae39-34661cadf549",
+      "name": "Respond to Webhook6"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5b89a34a-c558-4593-b32d-f9c7e7cec4f1",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "={{ $('Webhook').item.json.body.content}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        192,
+        1424
+      ],
+      "id": "51fdcb38-f5b1-4b8f-a016-673544a41adb",
+      "name": "If4"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "switch.mail_room"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        16,
+        1424
+      ],
+      "id": "e9743517-9c3e-4e0b-a8ef-54380292386f",
+      "name": "Kitchen State2",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=Now the light of the mail room is {{ $('Webhook').item.json.body.state }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1328,
+        1552
+      ],
+      "id": "af1439f9-8ddf-4a9f-a4a2-bf3f01a87788",
+      "name": "Respond to Webhook7"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f1c8f16e-c545-40d6-827f-848ce8ede903",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "on",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "98d3a492-e535-42ef-9af1-d7ecf8737d89",
+              "leftValue": "={{ $('Webhook').item.json.body.content}}",
+              "rightValue": "off",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        640,
+        1504
+      ],
+      "id": "089bb0b6-119a-491d-ad27-147a952fd31c",
+      "name": "If5"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=I cannot switch off the light of the mail room, it seems that someone is inside.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        1392
+      ],
+      "id": "30e90152-9945-4752-8cc5-7c8710145a00",
+      "name": "Respond to Webhook8"
+    },
+    {
+      "parameters": {
+        "content": "## Kitchen",
+        "height": 464,
+        "width": 1600
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -80,
+        320
+      ],
+      "typeVersion": 1,
+      "id": "356fa4de-f464-454d-9548-fa2a219db6cd",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Lab",
+        "height": 464,
+        "width": 1600,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -80,
+        800
+      ],
+      "typeVersion": 1,
+      "id": "af59279e-fcec-4b0e-a0e1-5f89ad0ac004",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Mail Room",
+        "height": 448,
+        "width": 1600,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -80,
+        1280
+      ],
+      "typeVersion": 1,
+      "id": "53e29592-5502-4d49-9707-78babccb6a6b",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "switch.lab"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        16,
+        944
+      ],
+      "id": "277cdd8e-a701-4c6a-98dd-ff18c8a006fb",
+      "name": "Lab State",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "binary_sensor.presence_sensor_fp2_cd17_presence_sensor_1"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        448,
+        1024
+      ],
+      "id": "e42ca76d-2050-4f79-9f04-a7f5673440dd",
+      "name": "Lab sensor state",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "switch",
+        "service": "turn_on",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "switch.lab"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        960
+      ],
+      "id": "9c71c84e-5a84-4772-8372-f7cf49af9515",
+      "name": "Lab Action",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "binary_sensor.presence_sensor_fp2_185d_presence_sensor_1"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        464,
+        1504
+      ],
+      "id": "1cfbb8bc-767e-4f9b-a03d-9c3849969ee8",
+      "name": "Mailroom sensor state",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "temperature",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "bbb80c6c-c8a2-4bb0-bb27-3ecee60694b8"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "1f59043b-25fe-498e-9019-f3ef0782f7be",
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "humidity",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "0bac529f-829a-407e-b63b-d40c762725a1",
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "pressure",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "63b3a1f1-c4ca-4266-9cbf-3c21f52f47a4",
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "coffee",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c0f904b5-9822-4f0a-8b8d-d6ab74d0de31",
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "kettle",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "24291b43-5b5d-42a7-a25d-a63aa3a077d8",
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "water",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "d6c01cd5-d20c-4f8d-b12f-bf5ea688ffe1",
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "printer",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c7ed45dd-551f-4321-adea-1497b5d58dc1",
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "wave",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "7c4085b0-e12f-4939-9c06-3b0de200badd",
+                    "leftValue": "={{ $('Webhook').item.json.body.param}}",
+                    "rightValue": "door",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -1616,
+        1200
+      ],
+      "id": "d698c4f7-2670-4b20-81a7-4e9da341d1b0",
+      "name": "Switch1"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The temperature is {{ $json.state }} degrees Celius.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        784
+      ],
+      "id": "1a543258-0009-47f2-8bab-5c7125430c0f",
+      "name": "Respond to Webhook9"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "sensor.lumi_lumi_sensor_ht_agl02_temperature"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        784
+      ],
+      "id": "46d6cdb5-8904-4449-b2c9-1412e6cc1135",
+      "name": "Temperature",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The humidity is {{ $json.state }} percent.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        944
+      ],
+      "id": "3aa9f355-7c75-426f-bcef-c9d1354418b3",
+      "name": "Respond to Webhook10"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The atmospheric pression is {{ $json.state }} hPa.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        1104
+      ],
+      "id": "92e30650-9926-43f0-af5b-d195fc01a6a0",
+      "name": "Respond to Webhook11"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "sensor.lumi_lumi_sensor_ht_agl02_humidity"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        944
+      ],
+      "id": "f519b7f3-5b1f-47ab-80f2-66a31b908606",
+      "name": "Humidity",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The TV is already {{ $json.state }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        -64
+      ],
+      "id": "7b0a7f13-dd2b-4b80-af3c-bbeed50674bd",
+      "name": "Respond to Webhook12"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5b89a34a-c558-4593-b32d-f9c7e7cec4f1",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "={{ $('Webhook').item.json.body.content}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        192,
+        64
+      ],
+      "id": "5def547e-5667-42e9-9a04-4fee8fbd1fe1",
+      "name": "If6"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=Now the TV is {{ $('Webhook').item.json.body.parseJson().content }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        928,
+        80
+      ],
+      "id": "0fc3b487-1fcd-4eae-a724-0c9cdae0530f",
+      "name": "Respond to Webhook13"
+    },
+    {
+      "parameters": {
+        "content": "## TV",
+        "height": 384,
+        "width": 1600,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -80,
+        -80
+      ],
+      "typeVersion": 1,
+      "id": "14110d07-918f-4bb9-8661-dc5fe9dfa05e",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "switch.screen1_cooridor_plug_switch"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        16,
+        64
+      ],
+      "id": "2c882ce9-1a9e-4099-b6a1-cc2352632b50",
+      "name": "TV State",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "sensor.lumi_lumi_sensor_ht_agl02_pressure"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        1104
+      ],
+      "id": "1df2d43b-3827-4083-9c74-440aba5d63f0",
+      "name": "Pressure",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook').item.json.body.content}}",
+                    "rightValue": "on",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "4e687733-416f-467a-8bff-0b3bfd046da6"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "dc7fdf13-cabe-46b2-9e4b-01aea61a5769",
+                    "leftValue": "={{ $('Webhook').item.json.body.content}}",
+                    "rightValue": "off",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        1088
+      ],
+      "id": "c92c2209-aee4-4358-902f-512524a87aa8",
+      "name": "Switch2"
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "switch",
+        "service": "turn_off",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "switch.lab"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        1120
+      ],
+      "id": "14928f78-be33-4121-89c4-8d1b763c1995",
+      "name": "Lab Action1",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "switch",
+        "service": "turn_on",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "switch.mail_room"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        1440
+      ],
+      "id": "3e23ffb6-7a07-44f5-b36a-86a40297362b",
+      "name": "Lab Action2",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook').item.json.body.content}}",
+                    "rightValue": "on",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "4e687733-416f-467a-8bff-0b3bfd046da6"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "dc7fdf13-cabe-46b2-9e4b-01aea61a5769",
+                    "leftValue": "={{ $('Webhook').item.json.body.content}}",
+                    "rightValue": "off",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        1568
+      ],
+      "id": "5193c537-121d-49a4-b0f7-f7238957df29",
+      "name": "Switch3"
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "switch",
+        "service": "turn_off",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "switch.mail_room"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        1600
+      ],
+      "id": "73ef724f-0f62-480f-97fc-738f1dab622e",
+      "name": "Lab Action3",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "light",
+        "service": "turn_on",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "light.kitchen_light"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        480
+      ],
+      "id": "78d0938d-ec53-481f-8d6a-94a263434009",
+      "name": "Lab Action4",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook').item.json.body.content}}",
+                    "rightValue": "on",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "4e687733-416f-467a-8bff-0b3bfd046da6"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "dc7fdf13-cabe-46b2-9e4b-01aea61a5769",
+                    "leftValue": "={{ $('Webhook').item.json.body.content}}",
+                    "rightValue": "off",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        896,
+        608
+      ],
+      "id": "bfc6ddbe-88c2-463f-8b34-ed7661e03275",
+      "name": "Switch4"
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "light",
+        "service": "turn_off",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "light.kitchen_light"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        640
+      ],
+      "id": "f36356db-134d-418f-a2b9-f1262d4cbb0a",
+      "name": "Lab Action5",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "switch",
+        "service": "turn_on",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "switch.screen1_cooridor_plug_switch"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        672,
+        0
+      ],
+      "id": "af85e968-2c67-413f-a650-a01a98d513df",
+      "name": "Lab Action6",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook').item.json.body.content}}",
+                    "rightValue": "on",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "4e687733-416f-467a-8bff-0b3bfd046da6"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "dc7fdf13-cabe-46b2-9e4b-01aea61a5769",
+                    "leftValue": "={{ $('Webhook').item.json.body.content}}",
+                    "rightValue": "off",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        128
+      ],
+      "id": "74c8fa6a-9109-439d-aff4-5cc87cf8a6a1",
+      "name": "Switch5"
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "switch",
+        "service": "turn_off",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "switch.screen1_cooridor_plug_switch"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        672,
+        160
+      ],
+      "id": "4bc0773d-6aa1-4b94-adbc-85b8717062c9",
+      "name": "Lab Action7",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The water consumption is {{ $json.state }} W.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        1264
+      ],
+      "id": "47837274-e0f5-489e-9557-2a92b9e7904f",
+      "name": "Respond to Webhook14"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The coffee machine consumption is {{ $json.state }} W.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        1424
+      ],
+      "id": "0ce86831-b84d-4b02-a78e-4031c706e069",
+      "name": "Respond to Webhook15"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The Kettle consumtion is {{ $json.state }} W.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        1584
+      ],
+      "id": "66727dec-dd7d-4c68-9a7e-517ae3437f59",
+      "name": "Respond to Webhook16"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The printer consumption is {{ $json.state }} W.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        1744
+      ],
+      "id": "88d1da3a-5309-44bc-9891-e7f88560991f",
+      "name": "Respond to Webhook17"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The Micro wave consumption is {{ $json.state }} W.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        1904
+      ],
+      "id": "5d44fc0b-051d-40f7-b79c-61b222771f75",
+      "name": "Respond to Webhook18"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "sensor.smart_plug_kettle_energy_power"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        1264
+      ],
+      "id": "cd3c35b5-de8e-4b45-8f8f-08e8ef5f6ef8",
+      "name": "Water",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "sensor.coffee_machine_energy_power"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        1424
+      ],
+      "id": "4f50fe70-3060-405c-8a16-e96cecb027d3",
+      "name": "Coffee Machine",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "sensor.kettle_energy_power"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        1584
+      ],
+      "id": "057efdbc-e9ac-4081-a5e3-162d7b83cb03",
+      "name": "Kettle",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "sensor.printer_energy_power"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        1744
+      ],
+      "id": "69fb6826-26bc-47ef-adce-2dde7a5be1f1",
+      "name": "Printer",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "sensor.smart_plug_tasmota_1_energy_power"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        1904
+      ],
+      "id": "0abafb60-50a1-4764-9d26-646961891429",
+      "name": "Micro Wave",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=The door is {{ $json.state==\"on\"?\"open\":\"closed\" }}.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        2064
+      ],
+      "id": "bc35c35b-889d-4a58-ba03-b4cfbbac4cbd",
+      "name": "Respond to Webhook19"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "entityId": "binary_sensor.lab_open_close_door_opening"
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        2064
+      ],
+      "id": "fa8fc42e-2cf3-419b-ad3a-8c9ebe0097de",
+      "name": "Door",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=Apologize, I cannot answer this request.",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -2288,
+        432
+      ],
+      "id": "bdc0766c-c9e5-49b3-8a9e-2f345466aa78",
+      "name": "Respond to Webhook21"
+    },
+    {
+      "parameters": {
+        "topic": "s2chome/lab/light",
+        "sendInputData": false,
+        "message": "={{ $json.state.toUpperCase() }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [
+        1312,
+        928
+      ],
+      "id": "72d9aa7e-2cef-4661-9653-d7b8c80ba894",
+      "name": "MQTT",
+      "credentials": {
+        "mqtt": {
+          "id": "5JMkoGp17BKISATp",
+          "name": "MQTT account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "s2chome/kitchen/light",
+        "sendInputData": false,
+        "message": "={{ $json.state.toUpperCase() }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [
+        1328,
+        384
+      ],
+      "id": "84d996a2-62d4-4fcc-8e98-4394affa3818",
+      "name": "MQTT1",
+      "credentials": {
+        "mqtt": {
+          "id": "5JMkoGp17BKISATp",
+          "name": "MQTT account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "s2chome/mailroom/light",
+        "sendInputData": false,
+        "message": "={{ $json.state.toUpperCase() }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [
+        1328,
+        1344
+      ],
+      "id": "b32f492f-c1c3-4a53-9dc7-c9b337724895",
+      "name": "MQTT2",
+      "credentials": {
+        "mqtt": {
+          "id": "5JMkoGp17BKISATp",
+          "name": "MQTT account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "height": 1472,
+        "width": 1040
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -1712,
+        736
+      ],
+      "typeVersion": 1,
+      "id": "e7056004-0f79-461c-af19-3d1c65dc5f74",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -2384,
+        32
+      ],
+      "id": "39b652d5-c377-4db3-ae24-2e5d7f54619e",
+      "name": "When clicking ‘Execute workflow’"
+    }
+  ],
+  "pinData": {
+    "When clicking ‘Execute workflow’": [
+      {
+        "json": {
+          "name": "First item",
+          "code": 1
+        }
+      },
+      {
+        "json": {
+          "name": "Second item",
+          "code": 2
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook": {
+      "main": [
+        []
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "TV State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kitchen State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lab State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kitchen State2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kitchen State",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Lab State",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Kitchen State2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Switch1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kitchen sensor state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kitchen State": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Switch4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kitchen sensor state": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If2": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lab sensor state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If3": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook5",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Switch2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If4": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook6",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mailroom sensor state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kitchen State2": {
+      "main": [
+        [
+          {
+            "node": "If4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If5": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook8",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Switch3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab State": {
+      "main": [
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab sensor state": {
+      "main": [
+        [
+          {
+            "node": "If3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Action": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook4",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "MQTT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mailroom sensor state": {
+      "main": [
+        [
+          {
+            "node": "If5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch1": {
+      "main": [
+        [
+          {
+            "node": "Temperature",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Humidity",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pressure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Water",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Coffee Machine",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kettle",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Printer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Micro Wave",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Door",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Temperature": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook9",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Humidity": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook10",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If6": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook12",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Switch5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TV State": {
+      "main": [
+        [
+          {
+            "node": "If6",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pressure": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook11",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch2": {
+      "main": [
+        [
+          {
+            "node": "Lab Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lab Action1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Action1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook4",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "MQTT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Action2": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook7",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "MQTT2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch3": {
+      "main": [
+        [
+          {
+            "node": "Lab Action2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lab Action3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Action3": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook7",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "MQTT2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Action4": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "MQTT1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch4": {
+      "main": [
+        [
+          {
+            "node": "Lab Action4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lab Action5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Action5": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "MQTT1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Action6": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook13",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch5": {
+      "main": [
+        [
+          {
+            "node": "Lab Action6",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lab Action7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lab Action7": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook13",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Water": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook14",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Coffee Machine": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook15",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kettle": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook16",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Printer": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook17",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Micro Wave": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook18",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Door": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook19",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "90b9d829-136f-4976-993e-9e0aef705512",
+  "meta": {
+    "instanceId": "8fd93bc673067065022b5f4791cf4103ed1dfafd4b14c9822d304f2f7d5277a2"
+  },
+  "nodeGroups": [],
+  "id": "5aArrJuYm47nPPRA",
+  "tags": []
+}

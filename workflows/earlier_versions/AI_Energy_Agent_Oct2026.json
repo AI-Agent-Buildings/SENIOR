@@ -1,0 +1,1916 @@
+{
+  "name": "Agentic AI + Home Assistant (Senior Project)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        240
+      ],
+      "id": "6719cbe4-9938-4577-93f6-6a749937dec4",
+      "name": "Every 10 Minutes"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agenticAI-live",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        440
+      ],
+      "id": "72dac0a0-49ab-4a46-8418-c6efc5b931b6",
+      "name": "Prediction API Webhook",
+      "webhookId": "422c41df-50ff-43f3-a7a7-001b298286bb"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 20 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1040
+      ],
+      "id": "5055adbf-66a8-44f2-8274-b6bd673b6b44",
+      "name": "Daily Review at 20:00"
+    },
+    {
+      "parameters": {
+        "jsCode": "// =====================================================================\n//  CONFIG — the only node you normally need to edit.\n//  Every other node reads device names, thresholds and modes from here.\n// =====================================================================\nconst fromDashboard = $('Prediction API Webhook').isExecuted;\nconst daily = $('Daily Review at 20:00').isExecuted;\n\nreturn [{ json: {\n  // true  = simulated sensor readings, synthetic history, NO real device actions (safe demo)\n  // false = live Home Assistant data and real actions\n  MOCK: true,\n\n  // 'recommend' = every action needs approval by email first\n  // 'auto'      = safe actions run immediately (in-use appliances still ask)\n  MODE: 'recommend',\n  EMAIL: 'your.team.email@example.com',\n\n  TZ: 'Asia/Dubai',\n  source: daily ? 'daily' : fromDashboard ? 'dashboard' : 'schedule',\n  force_ai: fromDashboard,                       // dashboard requests always run the agents\n\n  WORK: { days: [1, 2, 3, 4, 5], start: 8, end: 17 },   // 1 = Mon … 7 = Sun\n  EMPTY_MIN: 15,          // light on + room empty this long = energy waste\n  DOOR_MAX_MIN: 10,\n  MIN_CONF: 0.7,          // AI decisions below this confidence are rejected\n  COOLDOWN_MIN: 15,       // same device not switched twice within this time\n  AC_COOLDOWN_MIN: 30,\n  AC_MIN: 20, AC_MAX: 27, // AC setpoint limits (°C)\n  SETBACK: 2,             // degrees above the comfort band when a room is briefly empty\n  SAFE: { temperature: [18, 28], humidity: [30, 70] },\n\n  // ---- Rooms: presence sensor, light, MQTT topic, AC (leave ac '' if the room has none) ----\n  rooms: {\n    kitchen: { presence: 'binary_sensor.motion_kitchen_motion', light: 'light.kitchen_light', light_domain: 'light',  mqtt: 's2chome/kitchen/light',  ac: '' },\n    lab:     { presence: 'binary_sensor.presence_sensor_fp2_cd17_presence_sensor_1', light: 'switch.lab', light_domain: 'switch', mqtt: 's2chome/lab/light', ac: 'climate.lab_ac' },  // TODO: real AC entity\n    mail:    { presence: 'binary_sensor.presence_sensor_fp2_185d_presence_sensor_1', light: 'switch.mail_room', light_domain: 'switch', mqtt: 's2chome/mailroom/light', ac: '' },\n  },\n\n  sensors: {\n    temperature: 'sensor.lumi_lumi_sensor_ht_agl02_temperature',\n    humidity:    'sensor.lumi_lumi_sensor_ht_agl02_humidity',\n    pressure:    'sensor.lumi_lumi_sensor_ht_agl02_pressure',\n  },\n\n  // ---- Appliances: power sensor + the plug's on/off switch (TODO: check the switch names in HA) ----\n  // standby_off: true = the agent may switch the plug off after hours when it is idle (keep false for e.g. a water dispenser)\n  appliances: {\n    coffee:    { power: 'sensor.coffee_machine_energy_power',       plug: 'switch.coffee_machine',       room: 'kitchen', idle_w: 5,  standby_off: true },\n    kettle:    { power: 'sensor.kettle_energy_power',               plug: 'switch.kettle',               room: 'kitchen', idle_w: 5,  standby_off: true },\n    microwave: { power: 'sensor.smart_plug_tasmota_1_energy_power', plug: 'switch.smart_plug_tasmota_1', room: 'kitchen', idle_w: 5,  standby_off: true },\n    water:     { power: 'sensor.smart_plug_kettle_energy_power',    plug: 'switch.smart_plug_kettle',    room: 'kitchen', idle_w: 5,  standby_off: false },\n    printer:   { power: 'sensor.printer_energy_power',              plug: 'switch.printer',              room: null,      idle_w: 15, standby_off: true },\n  },\n\n  tv:   'switch.screen1_cooridor_plug_switch',\n  door: 'binary_sensor.lab_open_close_door_opening',\n\n  // ---- Junior Project monthly comfort bands (UAE indoor) ----\n  comfortMap: {\n    1:  { tLow: 21, tHigh: 24, hLow: 40, hHigh: 65 },  2: { tLow: 21, tHigh: 24, hLow: 40, hHigh: 65 },\n    3:  { tLow: 22, tHigh: 24, hLow: 40, hHigh: 65 },  4: { tLow: 22, tHigh: 25, hLow: 40, hHigh: 68 },\n    5:  { tLow: 20, tHigh: 23, hLow: 45, hHigh: 70 },  6: { tLow: 19, tHigh: 22, hLow: 45, hHigh: 72 },\n    7:  { tLow: 19, tHigh: 22, hLow: 45, hHigh: 75 },  8: { tLow: 19, tHigh: 22, hLow: 45, hHigh: 75 },\n    9:  { tLow: 20, tHigh: 23, hLow: 45, hHigh: 72 }, 10: { tLow: 21, tHigh: 24, hLow: 40, hHigh: 68 },\n    11: { tLow: 21, tHigh: 24, hLow: 40, hHigh: 65 }, 12: { tLow: 21, tHigh: 24, hLow: 40, hHigh: 65 },\n  },\n}}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        440
+      ],
+      "id": "9964d362-b5d1-4879-aca6-a32ba0ea2acc",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4eb4bb5c-a5e4-4335-bc3e-8f09aeb1f75f",
+              "leftValue": "={{ $json.source }}",
+              "rightValue": "daily",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        440
+      ],
+      "id": "3cd292a7-14ac-449f-a51a-122cf934c60c",
+      "name": "Daily Run?"
+    },
+    {
+      "parameters": {
+        "resource": "state",
+        "operation": "getAll",
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        700,
+        340
+      ],
+      "id": "7c44333a-479d-4aa6-b406-2603e7ade7e7",
+      "name": "Get All States",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build one flat snapshot of the building from Home Assistant (or fake data in MOCK mode)\nconst C = $('Config').first().json;\nconst M = C.MOCK;\nconst now = $now.setZone(C.TZ);\n\nconst st = {};\nfor (const item of $input.all()) if (item.json && item.json.entity_id) st[item.json.entity_id] = item.json;\n\n// ---------- real readers ----------\nconst num  = id => { const v = parseFloat(st[id]?.state); return Number.isFinite(v) ? v : null; };\nconst on   = id => (st[id]?.state === 'on' ? 1 : 0);\nconst mins = id => st[id]?.last_changed ? Math.round((Date.now() - new Date(st[id].last_changed).getTime()) / 60000) : null;\n\n// ---------- fake readers (MOCK) ----------\nconst working = C.WORK.days.includes(now.weekday) && now.hour >= C.WORK.start && now.hour < C.WORK.end;\nconst rnd = (a, b) => +(a + Math.random() * (b - a)).toFixed(1);\nconst fakeTemp = () => +(23 + 1.5 * Math.sin(((now.hour + now.minute / 60) - 9) / 24 * 2 * Math.PI) + (Math.random() - 0.5) * 0.6).toFixed(1);\nconst fakeHum  = () => +(52 - 6 * Math.sin(((now.hour + now.minute / 60) - 9) / 24 * 2 * Math.PI) + (Math.random() - 0.5) * 3).toFixed(1);\nconst fakeOcc  = () => (Math.random() < (working ? 0.6 : 0.05) ? 1 : 0);\nconst fakeDev  = () => (Math.random() < (working ? 0.7 : 0.25) ? 1 : 0);\nconst fakeMin  = () => Math.round(Math.random() * 60);\nconst fakePow  = () => (Math.random() < 0.12 ? rnd(800, 2000) : rnd(0, 3));\n\nconst row = {\n  ts: now.toFormat('yyyy-MM-dd HH:mm:ss'),\n  hour: now.hour,\n  weekday: now.weekday,\n  month: now.month,\n  working: working ? 1 : 0,\n  mock: M ? 1 : 0,\n  temperature: M ? fakeTemp() : num(C.sensors.temperature),\n  humidity:    M ? fakeHum()  : num(C.sensors.humidity),\n  pressure:    M ? rnd(1005, 1015) : num(C.sensors.pressure),\n};\n\nfor (const [room, r] of Object.entries(C.rooms)) {\n  row[`${room}_occ`]     = M ? fakeOcc() : on(r.presence);\n  row[`${room}_occ_min`] = M ? fakeMin() : mins(r.presence);\n  row[`${room}_light`]   = M ? fakeDev() : on(r.light);\n}\n\n// appliances: power (stored) + plug state (used for decisions)\nconst plugs = {};\nfor (const [name, a] of Object.entries(C.appliances)) {\n  row[`p_${name}`] = M ? fakePow() : num(a.power);\n  plugs[name] = M ? 1 : (st[a.plug] ? (st[a.plug].state === 'on' ? 1 : 0) : null);   // null = plug switch not found\n}\n\n// AC units\nconst ac = {};\nfor (const [room, r] of Object.entries(C.rooms)) {\n  if (!r.ac) continue;\n  if (M) {\n    const running = Math.random() < (working ? 0.8 : 0.3);\n    ac[room] = { entity: r.ac, mode: running ? 'cool' : 'off', setpoint: running ? rnd(21, 25) : null };\n  } else {\n    const e = st[r.ac];\n    ac[room] = e ? { entity: r.ac, mode: e.state, setpoint: e.attributes?.temperature ?? null } : { entity: r.ac, mode: 'unknown', setpoint: null };\n  }\n}\n\nrow.tv = M ? fakeDev() : on(C.tv);\nrow.door = M ? (Math.random() < 0.1 ? 1 : 0) : on(C.door);\nrow.door_min = M ? fakeMin() : mins(C.door);\nrow.temp_min = M ? fakeMin() : mins(C.sensors.temperature);\nrow.ac_json = JSON.stringify(ac);\n\nconst watched = [\n  ...Object.values(C.sensors),\n  ...Object.values(C.rooms).flatMap(r => [r.presence, r.light, r.ac]),\n  ...Object.values(C.appliances).map(a => a.power),\n  C.tv, C.door,\n].filter(Boolean);\nrow.unavailable = M ? '' : watched.filter(id => !st[id] || ['unavailable', 'unknown'].includes(st[id].state)).join(', ');\n\nreturn [{ json: { ...row, plugs, ac } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        340
+      ],
+      "id": "12cbef20-1953-45be-884b-8b2bac872cf4",
+      "name": "Build Snapshot"
+    },
+    {
+      "parameters": {
+        "table": {
+          "__rl": true,
+          "value": "snapshots",
+          "mode": "list",
+          "cachedResultName": "snapshots"
+        },
+        "dataMode": "defineBelow",
+        "valuesToSend": {
+          "values": [
+            {
+              "column": "ts",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "column": "hour",
+              "value": "={{ $json.hour }}"
+            },
+            {
+              "column": "weekday",
+              "value": "={{ $json.weekday }}"
+            },
+            {
+              "column": "temperature",
+              "value": "={{ $json.temperature }}"
+            },
+            {
+              "column": "humidity",
+              "value": "={{ $json.humidity }}"
+            },
+            {
+              "column": "pressure",
+              "value": "={{ $json.pressure }}"
+            },
+            {
+              "column": "kitchen_occ",
+              "value": "={{ $json.kitchen_occ }}"
+            },
+            {
+              "column": "kitchen_occ_min",
+              "value": "={{ $json.kitchen_occ_min }}"
+            },
+            {
+              "column": "kitchen_light",
+              "value": "={{ $json.kitchen_light }}"
+            },
+            {
+              "column": "lab_occ",
+              "value": "={{ $json.lab_occ }}"
+            },
+            {
+              "column": "lab_occ_min",
+              "value": "={{ $json.lab_occ_min }}"
+            },
+            {
+              "column": "lab_light",
+              "value": "={{ $json.lab_light }}"
+            },
+            {
+              "column": "mail_occ",
+              "value": "={{ $json.mail_occ }}"
+            },
+            {
+              "column": "mail_occ_min",
+              "value": "={{ $json.mail_occ_min }}"
+            },
+            {
+              "column": "mail_light",
+              "value": "={{ $json.mail_light }}"
+            },
+            {
+              "column": "tv",
+              "value": "={{ $json.tv }}"
+            },
+            {
+              "column": "door",
+              "value": "={{ $json.door }}"
+            },
+            {
+              "column": "door_min",
+              "value": "={{ $json.door_min }}"
+            },
+            {
+              "column": "temp_min",
+              "value": "={{ $json.temp_min }}"
+            },
+            {
+              "column": "p_coffee",
+              "value": "={{ $json.p_coffee }}"
+            },
+            {
+              "column": "p_kettle",
+              "value": "={{ $json.p_kettle }}"
+            },
+            {
+              "column": "p_microwave",
+              "value": "={{ $json.p_microwave }}"
+            },
+            {
+              "column": "p_water",
+              "value": "={{ $json.p_water }}"
+            },
+            {
+              "column": "p_printer",
+              "value": "={{ $json.p_printer }}"
+            },
+            {
+              "column": "ac_json",
+              "value": "={{ $json.ac_json }}"
+            },
+            {
+              "column": "unavailable",
+              "value": "={{ $json.unavailable }}"
+            },
+            {
+              "column": "mock",
+              "value": "={{ $json.mock }}"
+            }
+          ]
+        },
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        1140,
+        340
+      ],
+      "id": "6601ea1e-23e3-4ba3-9aad-62bcbf493b9b",
+      "name": "Save Snapshot",
+      "credentials": {
+        "mySql": {
+          "id": "zR4XF5tm39njrlyA",
+          "name": "MySQL account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT * FROM snapshots WHERE ts >= NOW() - INTERVAL 14 DAY AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }} ORDER BY ts",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        1360,
+        340
+      ],
+      "id": "422aaaab-7c87-44f7-b3e7-40ba442280a5",
+      "name": "Get History",
+      "credentials": {
+        "mySql": {
+          "id": "zR4XF5tm39njrlyA",
+          "name": "MySQL account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Statistical prediction + anomaly detection + rule-based candidate actions\nconst C = $('Config').first().json;\nconst s = $('Build Snapshot').first().json;\nconst ROOMS = Object.keys(C.rooms);\n\n// ---------- 1. History (last 14 days from MySQL) ----------\nconst parseTs = v => { const t = Date.parse(String(v).replace(' ', 'T')); return Number.isFinite(t) ? t : null; };\nlet hist = $input.all().map(i => ({ ...i.json }))\n  .filter(r => r.ts && r.hour !== undefined && r.hour !== null)\n  .map(r => {\n    for (const k in r) { if (['ts', 'ac_json', 'unavailable'].includes(k)) continue; const n = Number(r[k]); if (r[k] !== '' && r[k] !== null && !Number.isNaN(n)) r[k] = n; }\n    r.t = parseTs(r.ts);\n    return r;\n  })\n  .filter(r => r.t !== null);\nlet history_source = 'mysql';\n\n// MOCK mode with little history: generate 14 days of synthetic history so every part can be demonstrated\nif (C.MOCK && hist.length < 144) {\n  history_source = 'synthetic (mock mode)';\n  hist = [];\n  const end = Date.now();\n  for (let t = end - 14 * 864e5; t < end; t += 10 * 60000) {\n    const d = DateTime.fromMillis(t).setZone(C.TZ);\n    const h = d.hour + d.minute / 60;\n    const work = C.WORK.days.includes(d.weekday) && d.hour >= C.WORK.start && d.hour < C.WORK.end;\n    const ts = d.toFormat('yyyy-MM-dd HH:mm:ss');\n    const r = { ts, t: parseTs(ts), hour: d.hour, weekday: d.weekday,\n      temperature: +(23 + 1.5 * Math.sin((h - 9) / 24 * 2 * Math.PI) + (Math.random() - 0.5) * 0.6).toFixed(1),\n      humidity: +(52 - 6 * Math.sin((h - 9) / 24 * 2 * Math.PI) + (Math.random() - 0.5) * 3).toFixed(1) };\n    for (const room of ROOMS) r[`${room}_occ`] = Math.random() < (work ? (room === 'lab' ? 0.75 : 0.45) : 0.03) ? 1 : 0;\n    hist.push(r);\n  }\n}\nhist.sort((a, b) => a.t - b.t);\n\nconst mean = a => a.reduce((x, y) => x + y, 0) / a.length;\nconst std  = a => { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };\nconst vals = (rows, key) => rows.map(r => r[key]).filter(v => typeof v === 'number' && !Number.isNaN(v));\nconst slot = (h, wd) => hist.filter(r => r.hour === h && (wd === undefined || r.weekday === wd));\n\nconst working = s.working === 1;\nconst nextHour = (s.hour + 1) % 24;\nconst nextWd = s.hour === 23 ? (s.weekday % 7) + 1 : s.weekday;\nconst c = C.comfortMap[s.month];\nconst comfort = Math.round((c.tLow + c.tHigh)) / 2;            // middle of the comfort band, 0.5 °C steps\n\n// ---------- 2. Statistical prediction ----------\nconst prediction = { occupancy_next_hour: {}, low_data: hist.length < 144 };\nfor (const room of ROOMS) {\n  const v = vals(slot(nextHour, nextWd), `${room}_occ`);\n  prediction.occupancy_next_hour[room] = v.length >= 3 ? +mean(v).toFixed(2) : (working ? 0.5 : 0.1);\n}\nfor (const key of ['temperature', 'humidity']) {\n  const nowV = vals(slot(s.hour), key), nextV = vals(slot(nextHour), key);\n  prediction[`${key}_next_hour`] = (s[key] !== null && nowV.length >= 3 && nextV.length >= 3)\n    ? +(s[key] + mean(nextV) - mean(nowV)).toFixed(1) : s[key];\n}\n\n// hour-of-day profile for the Forecast Agent (like the Junior \"Build Statistical Context\")\nconst hourly_profile = [];\nfor (let h = 0; h < 24; h++) {\n  const rows = slot(h);\n  if (rows.length) hourly_profile.push({ hour: h, temp_mean: +mean(vals(rows, 'temperature')).toFixed(2), hum_mean: +mean(vals(rows, 'humidity')).toFixed(2), n: rows.length });\n}\n\n// ---------- 3. Anomaly detection ----------\nconst anomalies = [], candidate_actions = [];\nconst add = (type, severity, message, entity = null) => anomalies.push({ type, severity, message, entity });\n\nfor (const key of ['temperature', 'humidity']) {\n  const v = s[key]; if (v === null) continue;\n  const [lo, hi] = C.SAFE[key];\n  if (v < lo || v > hi) add('safety_bound', 'high', `${key} is ${v}, outside the safe range ${lo}-${hi}`);\n  const base = vals(slot(s.hour), key);\n  if (base.length >= 10) {\n    const m = mean(base), sd = std(base);\n    if (sd > 0.1 && Math.abs(v - m) > 2 * sd)\n      add('statistical', 'medium', `${key} ${v} is unusual for ${s.hour}:00 (normal ${m.toFixed(1)} ± ${(2 * sd).toFixed(1)})`);\n  }\n}\nif (s.temp_min > 180) add('sensor_stuck', 'medium', `Temperature has not changed for ${s.temp_min} min`);\nif (s.unavailable) add('sensor_offline', 'high', `Unavailable: ${s.unavailable}`);\n\n// lights on in empty rooms\nfor (const [room, r] of Object.entries(C.rooms)) {\n  const empty = s[`${room}_occ_min`];\n  if (r.light && s[`${room}_light`] === 1 && s[`${room}_occ`] === 0 && empty >= C.EMPTY_MIN) {\n    add('energy_waste', 'medium', `${room} light is ON but the room has been empty for ${empty} min`, r.light);\n    candidate_actions.push({ entity_id: r.light, action: 'turn_off', why: `${room} empty for ${empty} min` });\n  }\n}\n// corridor TV\nif (C.tv && s.tv === 1 && !working) {\n  add('energy_waste', 'medium', 'Corridor TV is ON outside working hours', C.tv);\n  candidate_actions.push({ entity_id: C.tv, action: 'turn_off', why: 'outside working hours' });\n}\n// appliances\nfor (const [name, a] of Object.entries(C.appliances)) {\n  const w = s[`p_${name}`];\n  if (w === null || w === undefined) continue;\n  const roomEmpty = a.room ? (s[`${a.room}_occ`] === 0 && s[`${a.room}_occ_min`] >= C.EMPTY_MIN) : true;\n  if (w > a.idle_w && !working && roomEmpty) {\n    add('appliance_left_on', 'high', `${name} is drawing ${w} W outside working hours with nobody around`, a.plug);\n    candidate_actions.push({ entity_id: a.plug, action: 'turn_off', why: `${name} drawing ${w} W after hours (needs approval)` });\n  } else if (w > a.idle_w && a.room && roomEmpty) {\n    add('appliance_left_on', 'medium', `${name} is drawing ${w} W and the ${a.room} has been empty for ${s[`${a.room}_occ_min`]} min`, a.plug);\n  } else if (a.standby_off && !working && roomEmpty && s.plugs?.[name] === 1) {\n    candidate_actions.push({ entity_id: a.plug, action: 'turn_off', why: `${name} idle on standby after hours` });\n  }\n}\n// door\nif (s.door === 1 && (!working || s.door_min > C.DOOR_MAX_MIN))\n  add('door_open', working ? 'medium' : 'high', `Lab door open for ${s.door_min} min${working ? '' : ' outside working hours'}`);\n\n// ---------- 4. AC targets from occupancy (comfort band from the Junior comfortMap) ----------\nconst ac_targets = {};\nfor (const [room, unit] of Object.entries(s.ac || {})) {\n  const occ = s[`${room}_occ`] === 1;\n  const pOcc = prediction.occupancy_next_hour[room] ?? 0;\n  let target, reason;\n  if (occ || pOcc >= 0.5) { target = comfort; reason = occ ? 'room occupied' : `likely occupied next hour (p=${pOcc})`; }\n  else if (working)        { target = Math.min(C.AC_MAX, c.tHigh + C.SETBACK); reason = 'room empty during working hours (setback)'; }\n  else                     { target = 'off'; reason = 'after hours and empty'; }\n  ac_targets[room] = { entity: unit.entity, current_mode: unit.mode, current_setpoint: unit.setpoint, target, reason };\n\n  if (target === 'off' && unit.mode !== 'off') {\n    candidate_actions.push({ entity_id: unit.entity, action: 'turn_off', why: reason });\n  } else if (target !== 'off' && (unit.mode === 'off' || unit.setpoint === null || Math.abs(unit.setpoint - target) >= 0.5)) {\n    candidate_actions.push({ entity_id: unit.entity, action: 'set_temperature', temperature: target, why: reason });\n  }\n  if (unit.mode !== 'off' && !occ && s[`${room}_occ_min`] >= 60 && !working)\n    add('energy_waste', 'medium', `${room} AC running after hours in an empty room`, unit.entity);\n}\n\n// ---------- 5. Call the AI only when needed (saves Gemini quota) ----------\nconst mem = $getWorkflowStaticData('global');\nconst sig = anomalies.map(a => a.type + (a.entity || '')).sort().join('|') + '#' + candidate_actions.map(a => a.entity_id + a.action + (a.temperature ?? '')).sort().join('|');\nconst changed = sig !== mem.lastSig;\nmem.lastSig = sig;\nconst needs_ai = C.force_ai || ((anomalies.length > 0 || candidate_actions.length > 0) && changed) || $now.minute < 10;\n\nreturn [{ json: {\n  snapshot: s,\n  working_hours: working,\n  comfort_band: c,\n  comfort_setpoint: comfort,\n  prediction,\n  hourly_profile,\n  anomalies,\n  candidate_actions,\n  ac_targets,\n  needs_ai,\n  high_alerts: (changed && !C.MOCK) ? anomalies.filter(a => a.severity === 'high') : [],\n  history_count: hist.length,\n  history_source,\n  _history: hist.map(r => ({ t: r.t, hour: r.hour, weekday: r.weekday, temperature: r.temperature, humidity: r.humidity, occ_any: ROOMS.some(k => r[`${k}_occ`] === 1) ? 1 : 0 })),\n}}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        340
+      ],
+      "id": "f2f33691-88b4-4872-b964-f76cdc89889a",
+      "name": "Analyze"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8b4a72da-d518-40bb-a618-5afecb459065",
+              "leftValue": "={{ $json.high_alerts.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1800,
+        600
+      ],
+      "id": "e1167cd7-481c-4a14-ab95-4964bf0426c8",
+      "name": "High Alert?"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.EMAIL }}",
+        "subject": "=Building alert ({{ $json.snapshot.ts }})",
+        "emailType": "text",
+        "message": "={{ $json.high_alerts.map(a => '- ' + a.message).join('\\n') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2020,
+        600
+      ],
+      "id": "52c3dac2-fb5a-413f-bb5e-1950a57b9dd6",
+      "name": "Send Alert Email",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// BASELINE 1 — Ridge regression (closed form), next-hour temperature & humidity\n// Trained on the last 14 days of snapshots every run. Features: current value, hour of day (sin/cos),\n// occupancy, and the other variable. Falls back to persistence (= current value) with too little data.\nconst A = $('Analyze').first().json;\nconst s = A.snapshot;\nconst H = A._history;\nconst LAMBDA = 1.0;\n\nconst feat = (temp, hum, hour, occ) => [1, temp, hum, Math.sin(2 * Math.PI * hour / 24), Math.cos(2 * Math.PI * hour / 24), occ];\n\n// pairs (x at t, y at t + 60 min ± 6 min)\nconst X = [], yT = [], yH = [];\nlet j = 0;\nfor (let i = 0; i < H.length; i++) {\n  const a = H[i];\n  if (a.temperature == null || a.humidity == null) continue;\n  const target = a.t + 3600e3;\n  while (j < H.length && H[j].t < target - 6 * 60e3) j++;\n  if (j >= H.length) break;\n  const b = H[j];\n  if (Math.abs(b.t - target) > 6 * 60e3 || b.temperature == null || b.humidity == null) continue;\n  X.push(feat(a.temperature, a.humidity, a.hour, a.occ_any));\n  yT.push(b.temperature); yH.push(b.humidity);\n}\n\nfunction solveRidge(X, y, lambda) {\n  const p = X[0].length;\n  const M = Array.from({ length: p }, () => new Array(p + 1).fill(0));\n  for (let r = 0; r < X.length; r++)\n    for (let a = 0; a < p; a++) {\n      for (let b = 0; b < p; b++) M[a][b] += X[r][a] * X[r][b];\n      M[a][p] += X[r][a] * y[r];\n    }\n  for (let a = 1; a < p; a++) M[a][a] += lambda;                    // no penalty on the intercept\n  for (let col = 0; col < p; col++) {                                // Gauss-Jordan elimination\n    let piv = col;\n    for (let r = col + 1; r < p; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;\n    [M[col], M[piv]] = [M[piv], M[col]];\n    const d = M[col][col] || 1e-9;\n    for (let k = col; k <= p; k++) M[col][k] /= d;\n    for (let r = 0; r < p; r++) if (r !== col) { const f = M[r][col]; for (let k = col; k <= p; k++) M[r][k] -= f * M[col][k]; }\n  }\n  return M.map(row => row[p]);\n}\nconst dot = (w, x) => w.reduce((acc, wi, i) => acc + wi * x[i], 0);\n\nconst occNow = Object.keys($('Config').first().json.rooms).some(k => s[`${k}_occ`] === 1) ? 1 : 0;\nlet ridge;\nif (X.length >= 30 && s.temperature != null && s.humidity != null) {\n  const wT = solveRidge(X, yT, LAMBDA), wH = solveRidge(X, yH, LAMBDA);\n  const x = feat(s.temperature, s.humidity, s.hour, occNow);\n  // in-sample error, for information\n  const maeT = X.reduce((acc, xi, i) => acc + Math.abs(dot(wT, xi) - yT[i]), 0) / X.length;\n  ridge = { temperature: +dot(wT, x).toFixed(2), humidity: +dot(wH, x).toFixed(2), method: 'ridge', n_train: X.length, train_mae_temp: +maeT.toFixed(3) };\n} else {\n  ridge = { temperature: s.temperature, humidity: s.humidity, method: 'persistence (not enough history)', n_train: X.length };\n}\n\nreturn [{ json: { ridge } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        340
+      ],
+      "id": "5effabb1-cfc8-4096-8ed8-6462f6e4bbc3",
+      "name": "Ridge Baseline"
+    },
+    {
+      "parameters": {
+        "jsCode": "// BASELINE 2 — small LSTM in pure JavaScript (like the Junior Project), next-hour temperature & humidity\n// Input: the last 6 readings (1 hour at 10-min steps) of temperature, humidity and hour of day.\n// Trained from scratch on the last 14 days each run (a few epochs, Adam). You can replace this\n// node's code with your Junior LSTM code; keep the output shape { lstm: { temperature, humidity, method } }.\nconst A = $('Analyze').first().json;\nconst s = A.snapshot;\nconst H = A._history.filter(r => r.temperature != null && r.humidity != null);\n\nconst SEQ = 6, HID = 8, IN = 4, OUT = 2, EPOCHS = 6, LR = 0.01, MAX_SAMPLES = 1200;\nconst STEP = 10 * 60e3, TOL = 4 * 60e3;\n\n// normalisation from history\nconst mean = a => a.reduce((x, y) => x + y, 0) / a.length;\nconst sd = a => { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))) || 1; };\nconst tM = H.length ? mean(H.map(r => r.temperature)) : 23, tS = H.length ? sd(H.map(r => r.temperature)) : 1;\nconst hM = H.length ? mean(H.map(r => r.humidity)) : 50, hS = H.length ? sd(H.map(r => r.humidity)) : 1;\nconst enc = r => [(r.temperature - tM) / tS, (r.humidity - hM) / hS, Math.sin(2 * Math.PI * r.hour / 24), Math.cos(2 * Math.PI * r.hour / 24)];\n\n// find the row closest to time t (H sorted by t)\nfunction at(t) {\n  let lo = 0, hi = H.length - 1;\n  while (lo < hi) { const m = (lo + hi) >> 1; if (H[m].t < t) lo = m + 1; else hi = m; }\n  const cands = [H[lo], H[lo - 1]].filter(Boolean);\n  let best = null; for (const c of cands) if (Math.abs(c.t - t) <= TOL && (!best || Math.abs(c.t - t) < Math.abs(best.t - t))) best = c;\n  return best;\n}\n\n// training samples\nconst samples = [];\nfor (let i = 0; i < H.length; i++) {\n  const end = H[i];\n  const seq = [];\n  for (let k = SEQ - 1; k >= 0; k--) { const r = at(end.t - k * STEP); if (!r) break; seq.push(enc(r)); }\n  if (seq.length !== SEQ) continue;\n  const y = at(end.t + 3600e3); if (!y) continue;\n  samples.push({ seq, y: [(y.temperature - tM) / tS, (y.humidity - hM) / hS] });\n}\nconst train = samples.slice(-MAX_SAMPLES);\n\n// ---------- tiny LSTM ----------\nlet seed = 42; const rand = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 - 0.5; };\nconst mat = (r, c, s) => Array.from({ length: r }, () => Array.from({ length: c }, () => rand() * s));\nconst P = { W: mat(4 * HID, IN, 0.4), U: mat(4 * HID, HID, 0.4), b: new Array(4 * HID).fill(0), V: mat(OUT, HID, 0.4), c: new Array(OUT).fill(0) };\nfor (let k = HID; k < 2 * HID; k++) P.b[k] = 1;                 // forget-gate bias\nconst sig = x => 1 / (1 + Math.exp(-x));\n\nfunction forward(seq) {\n  let h = new Array(HID).fill(0), cs = new Array(HID).fill(0);\n  const cache = [];\n  for (const x of seq) {\n    const z = P.b.slice();\n    for (let r = 0; r < 4 * HID; r++) { let acc = z[r]; for (let k = 0; k < IN; k++) acc += P.W[r][k] * x[k]; for (let k = 0; k < HID; k++) acc += P.U[r][k] * h[k]; z[r] = acc; }\n    const i = [], f = [], o = [], g = [], c = [], hn = [];\n    for (let k = 0; k < HID; k++) {\n      i[k] = sig(z[k]); f[k] = sig(z[HID + k]); o[k] = sig(z[2 * HID + k]); g[k] = Math.tanh(z[3 * HID + k]);\n      c[k] = f[k] * cs[k] + i[k] * g[k]; hn[k] = o[k] * Math.tanh(c[k]);\n    }\n    cache.push({ x, hPrev: h, cPrev: cs, i, f, o, g, c, h: hn });\n    h = hn; cs = c;\n  }\n  const y = P.c.map((ci, r) => ci + P.V[r].reduce((acc, v, k) => acc + v * h[k], 0));\n  return { y, cache, h };\n}\n\n// Adam state\nconst zeroLike = v => Array.isArray(v[0]) ? v.map(r => r.map(() => 0)) : v.map(() => 0);\nconst mA = {}, vA = {}; for (const k in P) { mA[k] = zeroLike(P[k]); vA[k] = zeroLike(P[k]); }\nlet step = 0;\nfunction adam(G) {\n  step++; const b1 = 0.9, b2 = 0.999, eps = 1e-8;\n  for (const k in P) {\n    const upd = (p, g, m, v, idx, jdx) => {\n      const gm = jdx === undefined ? g[idx] : g[idx][jdx];\n      const mm = (jdx === undefined ? m[idx] : m[idx][jdx]) * b1 + (1 - b1) * gm;\n      const vv = (jdx === undefined ? v[idx] : v[idx][jdx]) * b2 + (1 - b2) * gm * gm;\n      if (jdx === undefined) { m[idx] = mm; v[idx] = vv; p[idx] -= LR * (mm / (1 - b1 ** step)) / (Math.sqrt(vv / (1 - b2 ** step)) + eps); }\n      else { m[idx][jdx] = mm; v[idx][jdx] = vv; p[idx][jdx] -= LR * (mm / (1 - b1 ** step)) / (Math.sqrt(vv / (1 - b2 ** step)) + eps); }\n    };\n    if (Array.isArray(P[k][0])) { for (let a = 0; a < P[k].length; a++) for (let b = 0; b < P[k][a].length; b++) upd(P[k], G[k], mA[k], vA[k], a, b); }\n    else for (let a = 0; a < P[k].length; a++) upd(P[k], G[k], mA[k], vA[k], a);\n  }\n}\n\nfunction backward(sample) {\n  const { y, cache, h } = forward(sample.seq);\n  const dy = y.map((v, r) => 2 * (v - sample.y[r]) / OUT);\n  const G = {}; for (const k in P) G[k] = zeroLike(P[k]);\n  for (let r = 0; r < OUT; r++) { G.c[r] = dy[r]; for (let k = 0; k < HID; k++) G.V[r][k] = dy[r] * h[k]; }\n  let dh = new Array(HID).fill(0).map((_, k) => P.V.reduce((acc, row, r) => acc + row[k] * dy[r], 0));\n  let dc = new Array(HID).fill(0);\n  for (let t = cache.length - 1; t >= 0; t--) {\n    const C_ = cache[t]; const dz = new Array(4 * HID).fill(0);\n    for (let k = 0; k < HID; k++) {\n      const tc = Math.tanh(C_.c[k]);\n      const do_ = dh[k] * tc;\n      const dck = dc[k] + dh[k] * C_.o[k] * (1 - tc * tc);\n      dz[k] = dck * C_.g[k] * C_.i[k] * (1 - C_.i[k]);\n      dz[HID + k] = dck * C_.cPrev[k] * C_.f[k] * (1 - C_.f[k]);\n      dz[2 * HID + k] = do_ * C_.o[k] * (1 - C_.o[k]);\n      dz[3 * HID + k] = dck * C_.i[k] * (1 - C_.g[k] * C_.g[k]);\n      dc[k] = dck * C_.f[k];\n    }\n    const dhPrev = new Array(HID).fill(0);\n    for (let r = 0; r < 4 * HID; r++) {\n      G.b[r] += dz[r];\n      for (let k = 0; k < IN; k++) G.W[r][k] += dz[r] * C_.x[k];\n      for (let k = 0; k < HID; k++) { G.U[r][k] += dz[r] * C_.hPrev[k]; dhPrev[k] += P.U[r][k] * dz[r]; }\n    }\n    dh = dhPrev;\n  }\n  // gradient clipping\n  for (const k in G) { const clip = v => Math.max(-1, Math.min(1, v)); G[k] = Array.isArray(G[k][0]) ? G[k].map(r => r.map(clip)) : G[k].map(clip); }\n  adam(G);\n  return y.reduce((acc, v, r) => acc + (v - sample.y[r]) ** 2, 0) / OUT;\n}\n\nlet lstm;\nconst lastSeq = [];\nconst nowRow = { t: Date.parse(s.ts.replace(' ', 'T')), temperature: s.temperature, humidity: s.humidity, hour: s.hour };\nfor (let k = SEQ - 1; k >= 1; k--) { const r = H.length ? at(nowRow.t - k * STEP) : null; if (r) lastSeq.push(enc(r)); }\nif (s.temperature != null && s.humidity != null) lastSeq.push(enc(nowRow));\n\nif (train.length >= 50 && lastSeq.length === SEQ) {\n  let loss = 0;\n  for (let e = 0; e < EPOCHS; e++) {\n    loss = 0;\n    for (let n = 0; n < train.length; n++) loss += backward(train[(n * 7919 + e * 31) % train.length]);\n    loss /= train.length;\n  }\n  const { y } = forward(lastSeq);\n  lstm = { temperature: +(y[0] * tS + tM).toFixed(2), humidity: +(y[1] * hS + hM).toFixed(2), method: 'lstm', n_train: train.length, final_train_mse: +loss.toFixed(4) };\n} else {\n  lstm = { temperature: s.temperature, humidity: s.humidity, method: 'persistence (not enough history)', n_train: train.length };\n}\n\nreturn [{ json: { lstm } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2020,
+        340
+      ],
+      "id": "a56c548c-f9b8-44ac-b690-d7d64524b8bb",
+      "name": "LSTM Baseline"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "709e865b-5af3-43b6-b46a-9521b32040d8",
+              "leftValue": "={{ $('Analyze').first().json.needs_ai }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2240,
+        340
+      ],
+      "id": "fe9bb162-bdde-4c4c-903a-99dde66f8494",
+      "name": "Needs AI?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the Forecast Agent prompt (same idea as the Junior \"Generate Prediction Prompt\", now on live data)\nconst A = $('Analyze').first().json;\nconst C = $('Config').first().json;\nconst s = A.snapshot;\n\nconst hourlyLines = A.hourly_profile.map(b => `  ${String(b.hour).padStart(2, '0')}h: ${b.temp_mean}°C, ${b.hum_mean}% (n=${b.n})`).join('\\n');\nconst occLines = Object.keys(C.rooms).map(r => `  ${r}: occupied now = ${s[`${r}_occ`] === 1 ? 'yes' : 'no'}, probability next hour = ${A.prediction.occupancy_next_hour[r]}`).join('\\n');\n\nconst system = [\n  'You are a time-series predictor for indoor climate sensors in a smart building.',\n  'Given the current reading, the time, occupancy and the hour-of-day profile, estimate the temperature and humidity ONE HOUR from now.',\n  'Respond ONLY with valid JSON: {\"temperature\": <number>, \"humidity\": <number>, \"reasoning\": \"<one short sentence>\"}.',\n  'No markdown, no code fences, no text outside the JSON. Temperature in °C, humidity in %, one decimal place.',\n].join('\\n');\n\nconst user = [\n  '# Task',\n  `Predict temperature and humidity for ${$now.setZone(C.TZ).plus({ hours: 1 }).toFormat('yyyy-MM-dd HH:mm')} (one hour from now).`,\n  '',\n  '# Current reading',\n  `Time: ${s.ts} (weekday ${s.weekday}, working hours: ${A.working_hours ? 'yes' : 'no'})`,\n  `Temperature: ${s.temperature}°C, humidity: ${s.humidity}%, pressure: ${s.pressure} hPa`,\n  '',\n  '# Occupancy',\n  occLines,\n  '',\n  `# Hour-of-day profile (last 14 days, ${A.history_count} readings, source: ${A.history_source})`,\n  hourlyLines || '  (no history yet)',\n  '',\n  '# Instructions',\n  '1. Start from the current reading.',\n  '2. Apply the typical change between this hour and the next from the hourly profile.',\n  '3. Occupied rooms usually warm up slightly; stay within plausible AC-regulated indoor ranges.',\n  '4. Output ONLY the JSON object.',\n].join('\\n');\n\nreturn [{ json: { llm_input: { system, user } } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2460,
+        340
+      ],
+      "id": "7492e910-06e2-4cf8-b7df-73f8c6b09972",
+      "name": "Generate Prediction Prompt"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.llm_input.user }}",
+        "options": {
+          "systemMessage": "={{ $json.llm_input.system }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        2680,
+        340
+      ],
+      "id": "b775858a-f62f-4cd6-a022-b37f4d70c937",
+      "name": "Forecast Agent",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        2680,
+        560
+      ],
+      "id": "dc4bd95d-ef9d-4a7c-b4b5-4492d62e73fa",
+      "name": "Gemini (Forecast)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "SnbhGLqgqgbZojh1",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the Forecast Agent's JSON (forgiving, like the Junior parser). Falls back to the statistical forecast.\nconst A = $('Analyze').first().json;\nconst C = $('Config').first().json;\nconst raw = String($input.first().json.output ?? $input.first().json.text ?? '');\n\nfunction extractJson(text) {\n  const t = text.trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  try { return JSON.parse(t); } catch (_) {}\n  const a = t.indexOf('{'), b = t.lastIndexOf('}');\n  if (a !== -1 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_) {} }\n  return null;\n}\n\nconst p = extractJson(raw);\nlet ai;\nconst T = Number(p?.temperature), Hh = Number(p?.humidity);\nif (p && Number.isFinite(T) && Number.isFinite(Hh) && T > 0 && T < 50 && Hh >= 0 && Hh <= 100) {\n  ai = { temperature: +T.toFixed(2), humidity: +Hh.toFixed(2), reasoning: p.reasoning || null, source: 'llm' };\n} else {\n  ai = { temperature: A.prediction.temperature_next_hour, humidity: A.prediction.humidity_next_hour,\n         reasoning: 'LLM output could not be parsed; statistical forecast used instead.', source: 'statistical_fallback' };\n}\n\nconst madeAt = $now.setZone(C.TZ);\nreturn [{ json: { ai_forecast: ai, made_at: madeAt.toFormat('yyyy-MM-dd HH:mm:ss'), target_at: madeAt.plus({ hours: 1 }).toFormat('yyyy-MM-dd HH:mm:ss') } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3000,
+        340
+      ],
+      "id": "099d1d8d-32e0-4c99-9da9-64343832a3e7",
+      "name": "Parse Forecast Output"
+    },
+    {
+      "parameters": {
+        "table": {
+          "__rl": true,
+          "value": "forecasts",
+          "mode": "list",
+          "cachedResultName": "forecasts"
+        },
+        "dataMode": "defineBelow",
+        "valuesToSend": {
+          "values": [
+            {
+              "column": "made_at",
+              "value": "={{ $json.made_at }}"
+            },
+            {
+              "column": "target_at",
+              "value": "={{ $json.target_at }}"
+            },
+            {
+              "column": "actual_now",
+              "value": "={{ $('Analyze').first().json.snapshot.temperature }}"
+            },
+            {
+              "column": "ridge_temp",
+              "value": "={{ $('Ridge Baseline').first().json.ridge.temperature }}"
+            },
+            {
+              "column": "ridge_hum",
+              "value": "={{ $('Ridge Baseline').first().json.ridge.humidity }}"
+            },
+            {
+              "column": "lstm_temp",
+              "value": "={{ $('LSTM Baseline').first().json.lstm.temperature }}"
+            },
+            {
+              "column": "lstm_hum",
+              "value": "={{ $('LSTM Baseline').first().json.lstm.humidity }}"
+            },
+            {
+              "column": "ai_temp",
+              "value": "={{ $json.ai_forecast.temperature }}"
+            },
+            {
+              "column": "ai_hum",
+              "value": "={{ $json.ai_forecast.humidity }}"
+            },
+            {
+              "column": "ridge_method",
+              "value": "={{ $('Ridge Baseline').first().json.ridge.method }}"
+            },
+            {
+              "column": "lstm_method",
+              "value": "={{ $('LSTM Baseline').first().json.lstm.method }}"
+            },
+            {
+              "column": "ai_source",
+              "value": "={{ $json.ai_forecast.source }}"
+            },
+            {
+              "column": "mock",
+              "value": "={{ $('Config').first().json.MOCK ? 1 : 0 }}"
+            }
+          ]
+        },
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        3220,
+        600
+      ],
+      "id": "cf2765bc-20be-408f-956e-3b2422920d67",
+      "name": "Log Forecasts",
+      "credentials": {
+        "mySql": {
+          "id": "zR4XF5tm39njrlyA",
+          "name": "MySQL account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Anomaly Agent prompt — Junior month-aware comfort thresholds + live rule-based anomalies\nconst A = $('Analyze').first().json;\nconst C = $('Config').first().json;\nconst F = $('Parse Forecast Output').first().json.ai_forecast;\nconst s = A.snapshot;\nconst c = A.comfort_band;\n\n// Junior idea: small historical adjustment of the comfort band (max ±0.5 °C / ±3 %)\nconst prof = A.hourly_profile;\nconst tMean = prof.length ? prof.reduce((x, b) => x + b.temp_mean, 0) / prof.length : (c.tLow + c.tHigh) / 2;\nconst hMean = prof.length ? prof.reduce((x, b) => x + b.hum_mean, 0) / prof.length : (c.hLow + c.hHigh) / 2;\nconst tAdj = Math.max(-0.5, Math.min(0.5, tMean - (c.tLow + c.tHigh) / 2));\nconst hAdj = Math.max(-3, Math.min(3, hMean - (c.hLow + c.hHigh) / 2));\nconst th = { temp_lower: +(c.tLow + tAdj).toFixed(1), temp_upper: +(c.tHigh + tAdj).toFixed(1), hum_lower: +(c.hLow + hAdj).toFixed(1), hum_upper: +(c.hHigh + hAdj).toFixed(1) };\n\nconst system = `You are the Anomaly Detection Agent of a smart building.\nUse the thresholds and the rule-based findings. Return ONLY valid JSON, no markdown:\n{\n  \"temperature_status\": \"Normal | High Anomaly | Low Anomaly\",\n  \"humidity_status\": \"Normal | High Anomaly | Low Anomaly\",\n  \"anomalies\": [ { \"title\": \"...\", \"severity\": \"low|medium|high\", \"likely_cause\": \"real problem | energy waste | sensor fault\", \"explanation\": \"one sentence\" } ],\n  \"summary\": \"one sentence\"\n}`;\n\nconst user = `Current reading: temperature ${s.temperature}°C, humidity ${s.humidity}% at ${s.ts}\nForecast for the next hour: temperature ${F.temperature}°C, humidity ${F.humidity}%\nMonth: ${s.month}\n\nThresholds (Junior comfort band, adjusted by history):\nTemperature: ${th.temp_lower} – ${th.temp_upper} °C\nHumidity: ${th.hum_lower} – ${th.hum_upper} %\n\nStatus rules (apply to the CURRENT reading; mention if the forecast will cross a threshold):\nIf value > upper => High Anomaly; if value < lower => Low Anomaly; else Normal.\n\nRule-based anomalies already detected (explain each, rank by urgency; add one only if the data clearly shows it and label it \"AI-suggested\"):\n${A.anomalies.length ? A.anomalies.map(a => `- [${a.severity}] ${a.type}: ${a.message}`).join('\\n') : '- none'}`;\n\nreturn [{ json: { anomaly_input: { system, user }, thresholds: th } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3220,
+        340
+      ],
+      "id": "cc402c60-5b51-4c99-b964-d993e146f293",
+      "name": "Generate Anomaly Prompt"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.anomaly_input.user }}",
+        "options": {
+          "systemMessage": "={{ $json.anomaly_input.system }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        3440,
+        340
+      ],
+      "id": "9dda8a15-97cf-4987-aff4-6426222d5509",
+      "name": "Anomaly Agent",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        3440,
+        560
+      ],
+      "id": "98df5a1e-8606-4354-9a9b-4b9fbcf4857f",
+      "name": "Gemini (Anomaly)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "SnbhGLqgqgbZojh1",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the Anomaly Agent's JSON; fall back to the thresholds and rule-based findings\nconst A = $('Analyze').first().json;\nconst P = $('Generate Anomaly Prompt').first().json;\nconst s = A.snapshot;\nconst raw = String($input.first().json.output ?? $input.first().json.text ?? '');\n\nfunction extractJson(text) {\n  const t = text.trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  try { return JSON.parse(t); } catch (_) {}\n  const a = t.indexOf('{'), b = t.lastIndexOf('}');\n  if (a !== -1 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_) {} }\n  return null;\n}\nconst status = (v, lo, hi) => v === null ? 'Unknown' : v > hi ? 'High Anomaly' : v < lo ? 'Low Anomaly' : 'Normal';\nconst th = P.thresholds;\nconst p = extractJson(raw) || {};\n\nreturn [{ json: {\n  anomaly: {\n    temperature_status: p.temperature_status || status(s.temperature, th.temp_lower, th.temp_upper),\n    humidity_status: p.humidity_status || status(s.humidity, th.hum_lower, th.hum_upper),\n    anomalies: Array.isArray(p.anomalies) ? p.anomalies : A.anomalies.map(a => ({ title: a.message, severity: a.severity, likely_cause: a.type, explanation: a.message })),\n    summary: p.summary || (A.anomalies.length ? `${A.anomalies.length} rule-based anomalies detected.` : 'No anomalies.'),\n    source: Object.keys(p).length ? 'llm' : 'rule_fallback',\n    ...th,\n  },\n}}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3760,
+        340
+      ],
+      "id": "84223ead-9c6e-48c9-8a8f-9319182e6cd3",
+      "name": "Parse Anomaly Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Decision Agent prompt — devices, occupancy, AC targets, anomalies → actions + recommendations\nconst A = $('Analyze').first().json;\nconst C = $('Config').first().json;\nconst F = $('Parse Forecast Output').first().json.ai_forecast;\nconst N = $('Parse Anomaly Output').first().json.anomaly;\nconst s = A.snapshot;\n\nconst devices = [];\nfor (const [room, r] of Object.entries(C.rooms)) {\n  devices.push(`- ${r.light} (${room} light): currently ${s[`${room}_light`] ? 'ON' : 'OFF'}; room ${s[`${room}_occ`] ? 'OCCUPIED' : `EMPTY for ${s[`${room}_occ_min`]} min`}; P(occupied next hour) = ${A.prediction.occupancy_next_hour[room]}`);\n  if (r.ac && A.ac_targets[room]) {\n    const t = A.ac_targets[room];\n    devices.push(`- ${r.ac} (${room} AC): mode ${t.current_mode}, setpoint ${t.current_setpoint ?? '-'}°C; occupancy-based target: ${t.target === 'off' ? 'OFF' : t.target + '°C'} (${t.reason})`);\n  }\n}\nfor (const [name, a] of Object.entries(C.appliances))\n  devices.push(`- ${a.plug} (${name} plug): drawing ${s[`p_${name}`] ?? '?'} W (idle below ${a.idle_w} W)`);\nif (C.tv) devices.push(`- ${C.tv} (corridor TV): ${s.tv ? 'ON' : 'OFF'}`);\n\nconst prompt = `You are the Smart Building Decision Agent.\n\nTime: ${s.ts} (working hours: ${A.working_hours ? 'yes' : 'no'})\nCurrent: ${s.temperature}°C, ${s.humidity}%   Forecast next hour: ${F.temperature}°C, ${F.humidity}%\nComfort band this month: ${N.temp_lower}–${N.temp_upper}°C, ${N.hum_lower}–${N.hum_upper}%\nTemperature status: ${N.temperature_status}; humidity status: ${N.humidity_status}\nAnomaly summary: ${N.summary}\n\nDevices you may control (use ONLY these entity_ids):\n${devices.join('\\n')}\n\nRule-based suggestions (you may accept, change or reject them):\n${A.candidate_actions.length ? A.candidate_actions.map(a => `- ${a.action} ${a.entity_id}${a.temperature ? ' to ' + a.temperature + '°C' : ''} (${a.why})`).join('\\n') : '- none'}\n\nRules:\n1. Never turn off a light in an occupied room. Only turn a light on if its room is occupied.\n2. For an AC use \"set_temperature\" with a temperature between ${C.AC_MIN} and ${C.AC_MAX}°C, or \"turn_off\". Follow the occupancy-based target unless the forecast or an anomaly gives a clear reason not to.\n3. Appliance plugs: only \"turn_off\", never \"turn_on\".\n4. Prefer saving energy outside working hours.\n5. If nothing needs to change, return an empty decisions list.\n6. Return JSON only, no markdown.\n\nReturn exactly:\n{\n  \"decisions\": [ { \"entity_id\": \"...\", \"action\": \"turn_on | turn_off | set_temperature\", \"temperature\": null, \"reason\": \"...\", \"confidence\": 0.0 } ],\n  \"recommendation\": \"one or two sentences for the occupants/facility team right now\",\n  \"recommended_temperature\": ${A.comfort_setpoint},\n  \"recommended_humidity\": ${Math.round((N.hum_lower + N.hum_upper) / 2)},\n  \"future_recommendations\": [\"patterns or schedule changes worth making\"],\n  \"summary\": \"one sentence describing the building state\"\n}`;\n\nreturn [{ json: { chatInput: prompt } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3980,
+        340
+      ],
+      "id": "22c54071-a5f2-4749-a5aa-cc60d7658541",
+      "name": "Generate Recommendation Prompt"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        4200,
+        340
+      ],
+      "id": "edfc1dd3-95d8-405e-bda6-5b98b954f6dc",
+      "name": "Decision Agent",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        4200,
+        560
+      ],
+      "id": "c8aacf5e-a13a-435a-a9f7-24d5b2138c80",
+      "name": "Gemini (Decision)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "SnbhGLqgqgbZojh1",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the Decision Agent's JSON. If the LLM fails, fall back to the rule-based suggestions (offline fallback).\nconst A = $('Analyze').first().json;\nconst raw = String($input.first().json.output ?? $input.first().json.text ?? '');\n\nfunction extractJson(text) {\n  const t = text.trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  try { return JSON.parse(t); } catch (_) {}\n  const a = t.indexOf('{'), b = t.lastIndexOf('}');\n  if (a !== -1 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_) {} }\n  return null;\n}\n\nconst p = extractJson(raw);\nlet decision;\nif (p && Array.isArray(p.decisions)) {\n  decision = { ...p, source: 'llm' };\n} else {\n  decision = {\n    decisions: A.candidate_actions.map(a => ({ entity_id: a.entity_id, action: a.action, temperature: a.temperature ?? null, reason: a.why, confidence: 0.8 })),\n    recommendation: A.anomalies.length ? 'Rule-based actions applied because the AI response was unavailable.' : 'Conditions are normal. Maintain current settings.',\n    recommended_temperature: A.comfort_setpoint,\n    recommended_humidity: null,\n    future_recommendations: [],\n    summary: `${A.anomalies.length} anomalies, ${A.candidate_actions.length} rule-based actions (AI unavailable).`,\n    source: 'rule_fallback',\n  };\n}\nreturn [{ json: { decision } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4520,
+        340
+      ],
+      "id": "0690104b-ef22-4e35-9322-f2fc1683e680",
+      "name": "Parse Decision Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAFETY GUARD — every AI decision is checked here before anything reaches Home Assistant.\nconst C = $('Config').first().json;\nconst A = $('Analyze').first().json;\nconst D = $('Parse Decision Output').first().json.decision;\nconst s = A.snapshot;\n\n// allowed devices, built from Config\nconst ALLOWED = {};\nfor (const [room, r] of Object.entries(C.rooms)) {\n  if (r.light) ALLOWED[r.light] = { kind: 'light', domain: r.light_domain, room, topic: r.mqtt };\n  if (r.ac) ALLOWED[r.ac] = { kind: 'ac', domain: 'climate', room };\n}\nfor (const [name, a] of Object.entries(C.appliances)) ALLOWED[a.plug] = { kind: 'plug', domain: 'switch', room: a.room, name, idle_w: a.idle_w };\nif (C.tv) ALLOWED[C.tv] = { kind: 'tv', domain: 'switch', room: null };\n\nconst mem = $getWorkflowStaticData('global');\nmem.last = mem.last || {};\nconst nowMs = Date.now();\nconst base = {\n  ts: s.ts, source: C.source, mode: C.MODE, mock: C.MOCK ? 1 : 0,\n  summary: D.summary || '', recommendation: D.recommendation || '',\n  decision_source: D.source,\n};\n\nconst out = [];\nfor (const d of D.decisions || []) {\n  const cfg = ALLOWED[d.entity_id];\n  let reject = null, needsApproval = C.MODE !== 'auto', temperature = null;\n  if (!cfg) reject = 'entity not allowed';\n  else if (!['turn_on', 'turn_off', 'set_temperature'].includes(d.action)) reject = 'invalid action';\n  else if ((Number(d.confidence) || 0) < C.MIN_CONF) reject = 'low confidence';\n  else {\n    const occupied = cfg.room ? s[`${cfg.room}_occ`] === 1 : false;\n    if (cfg.kind === 'light') {\n      const cur = s[`${cfg.room}_light`];\n      if (d.action === 'set_temperature') reject = 'invalid action for a light';\n      else if (d.action === 'turn_off' && occupied) reject = 'room is occupied';\n      else if (d.action === 'turn_on' && !occupied) reject = 'room is empty';\n      else if ((d.action === 'turn_on') === (cur === 1)) reject = 'already in that state';\n    } else if (cfg.kind === 'ac') {\n      const unit = s.ac?.[cfg.room] || {};\n      if (d.action === 'turn_on') reject = 'use set_temperature for an AC';\n      else if (d.action === 'turn_off' && occupied) reject = 'room is occupied';\n      else if (d.action === 'turn_off' && unit.mode === 'off') reject = 'already off';\n      else if (d.action === 'set_temperature') {\n        temperature = Math.min(C.AC_MAX, Math.max(C.AC_MIN, Math.round(Number(d.temperature) * 2) / 2));\n        if (!Number.isFinite(temperature)) reject = 'no valid temperature';\n        else if (unit.mode !== 'off' && unit.setpoint !== null && Math.abs(unit.setpoint - temperature) < 0.5) reject = 'already at that setpoint';\n      }\n    } else if (cfg.kind === 'plug') {\n      const w = s[`p_${cfg.name}`];\n      if (d.action !== 'turn_off') reject = 'appliances may only be switched off';\n      else if (s.plugs?.[cfg.name] === 0) reject = 'already off';\n      else if (w !== null && w > cfg.idle_w) needsApproval = true;            // in use: always ask a human\n    } else if (cfg.kind === 'tv') {\n      const cur = s.tv;\n      if (d.action === 'set_temperature') reject = 'invalid action for the TV';\n      else if (d.action === 'turn_on' && !A.working_hours) reject = 'TV only on during working hours';\n      else if ((d.action === 'turn_on') === (cur === 1)) reject = 'already in that state';\n    }\n    const cool = cfg && cfg.kind === 'ac' ? C.AC_COOLDOWN_MIN : C.COOLDOWN_MIN;\n    if (!reject && mem.last[d.entity_id] && nowMs - mem.last[d.entity_id] < cool * 60000) reject = 'cooldown';\n  }\n\n  const approved = !reject;\n  if (approved && !C.MOCK) mem.last[d.entity_id] = nowMs;\n  const status = !approved ? 'rejected' : C.MOCK ? 'dry run (mock mode)' : needsApproval ? 'awaiting approval' : 'executed';\n\n  out.push({ json: {\n    ...base,\n    entity_id: d.entity_id || '', action: d.action || '', temperature,\n    reason: d.reason || '', confidence: Number(d.confidence) || 0,\n    kind: cfg?.kind || '', domain: cfg?.domain || '',\n    service: d.action === 'set_temperature' ? 'set_temperature' : d.action,\n    mqtt_topic: cfg?.topic || '', mqtt_message: d.action === 'turn_on' ? 'ON' : 'OFF',\n    approved, reject_reason: reject || '', status,\n    execute_now: approved && !C.MOCK && !needsApproval,\n    ask_human: approved && !C.MOCK && needsApproval,\n  }});\n}\nif (!out.length) out.push({ json: { ...base, entity_id: '', action: 'none', temperature: null, reason: 'no action needed', confidence: 1,\n  kind: '', domain: '', service: '', mqtt_topic: '', mqtt_message: '', approved: false, reject_reason: '', status: 'no action', execute_now: false, ask_human: false } });\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4740,
+        340
+      ],
+      "id": "0b4838af-55a7-4ff8-9230-20da8ffc49fb",
+      "name": "Safety Guard"
+    },
+    {
+      "parameters": {
+        "table": {
+          "__rl": true,
+          "value": "agent_actions",
+          "mode": "list",
+          "cachedResultName": "agent_actions"
+        },
+        "dataMode": "defineBelow",
+        "valuesToSend": {
+          "values": [
+            {
+              "column": "ts",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "column": "source",
+              "value": "={{ $json.source }}"
+            },
+            {
+              "column": "entity_id",
+              "value": "={{ $json.entity_id }}"
+            },
+            {
+              "column": "action",
+              "value": "={{ $json.action }}"
+            },
+            {
+              "column": "temperature",
+              "value": "={{ $json.temperature }}"
+            },
+            {
+              "column": "reason",
+              "value": "={{ $json.reason }}"
+            },
+            {
+              "column": "confidence",
+              "value": "={{ $json.confidence }}"
+            },
+            {
+              "column": "approved",
+              "value": "={{ $json.approved ? 1 : 0 }}"
+            },
+            {
+              "column": "reject_reason",
+              "value": "={{ $json.reject_reason }}"
+            },
+            {
+              "column": "status",
+              "value": "={{ $json.status }}"
+            },
+            {
+              "column": "summary",
+              "value": "={{ $json.summary }}"
+            },
+            {
+              "column": "recommendation",
+              "value": "={{ $json.recommendation }}"
+            },
+            {
+              "column": "decision_source",
+              "value": "={{ $json.decision_source }}"
+            },
+            {
+              "column": "mock",
+              "value": "={{ $json.mock }}"
+            }
+          ]
+        },
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        4980,
+        120
+      ],
+      "id": "264f6051-72ee-4cf6-bcff-6f3f5d1b48bc",
+      "name": "Log Decisions",
+      "credentials": {
+        "mySql": {
+          "id": "zR4XF5tm39njrlyA",
+          "name": "MySQL account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f1a150ad-18df-48ea-a232-8cad34d40e42",
+              "leftValue": "={{ $json.execute_now }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4980,
+        340
+      ],
+      "id": "98813113-97a9-48d7-8760-7f77c632fe8a",
+      "name": "Execute Now?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a3e48323-8910-4bad-bcc4-1353aa5c6abc",
+              "leftValue": "={{ $json.ask_human }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4980,
+        580
+      ],
+      "id": "59d27d21-0dff-4050-9afc-568467f2777a",
+      "name": "Ask Approval?"
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "={{ $('Config').first().json.EMAIL }}",
+        "subject": "=AI suggests: {{ $json.action }} {{ $json.entity_id }}{{ $json.temperature ? \" to \" + $json.temperature + \"°C\" : \"\" }}",
+        "message": "=Reason: {{ $json.reason }}\nConfidence: {{ $json.confidence }}\nBuilding state: {{ $json.summary }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 30,
+              "resumeUnit": "minutes"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        5200,
+        580
+      ],
+      "id": "aa256d2a-3758-43ef-885f-c4a90b043abf",
+      "name": "Ask for Approval",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "da8c3041-ca37-4367-af29-abdaa5763e3d",
+              "leftValue": "={{ $json.data.approved }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5420,
+        580
+      ],
+      "id": "64edaaac-cc75-4131-a26f-4d1a7a14034c",
+      "name": "Approved by Human?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "009d09ef-7a0c-409d-9758-880605382e2c",
+              "leftValue": "={{ $('Safety Guard').item.json.service }}",
+              "rightValue": "set_temperature",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5660,
+        340
+      ],
+      "id": "22de8a11-ae03-419b-8f4e-f7fb39a3bbbb",
+      "name": "Set AC or Switch?"
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "climate",
+        "service": "set_temperature",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "={{ $('Safety Guard').item.json.entity_id }}"
+            },
+            {
+              "name": "temperature",
+              "value": "={{ $('Safety Guard').item.json.temperature }}"
+            },
+            {
+              "name": "hvac_mode",
+              "value": "cool"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        5900,
+        220
+      ],
+      "id": "f6dead1e-6ace-42f8-84e1-ee2c93ccfaad",
+      "name": "Set AC Temperature",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resource": "service",
+        "operation": "call",
+        "domain": "={{ $('Safety Guard').item.json.domain }}",
+        "service": "={{ $('Safety Guard').item.json.service }}",
+        "serviceAttributes": {
+          "attributes": [
+            {
+              "name": "entity_id",
+              "value": "={{ $('Safety Guard').item.json.entity_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.homeAssistant",
+      "typeVersion": 1,
+      "position": [
+        5900,
+        440
+      ],
+      "id": "0109d639-92c2-42cb-9123-07ac1a9e03cc",
+      "name": "Switch Device",
+      "credentials": {
+        "homeAssistantApi": {
+          "id": "KwSZJCBNBZVt8v0o",
+          "name": "Home Assistant account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "35273f79-1d7b-4024-a203-f6079ce74172",
+              "leftValue": "={{ $('Safety Guard').item.json.mqtt_topic }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6120,
+        440
+      ],
+      "id": "1338e981-b9d3-48c8-8923-631dec29391c",
+      "name": "Has MQTT Topic?"
+    },
+    {
+      "parameters": {
+        "topic": "={{ $('Safety Guard').item.json.mqtt_topic }}",
+        "sendInputData": false,
+        "message": "={{ $('Safety Guard').item.json.mqtt_message }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [
+        6340,
+        440
+      ],
+      "id": "d1a615f3-6536-474d-90d8-9825ddf01d52",
+      "name": "Publish MQTT",
+      "credentials": {
+        "mqtt": {
+          "id": "5JMkoGp17BKISATp",
+          "name": "MQTT account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Only for dashboard requests: one JSON answer in the same shape as the Junior response, plus the new fields\nconst C = $('Config').first().json;\nif (C.source !== 'dashboard') return [];\n\nconst A = $('Analyze').first().json;\nconst F = $('Parse Forecast Output').first().json;\nconst N = $('Parse Anomaly Output').first().json.anomaly;\nconst D = $('Parse Decision Output').first().json.decision;\nconst s = A.snapshot;\n\nreturn [{ json: {\n  date: s.ts,\n  temperature: s.temperature,\n  humidity: s.humidity,\n  forecast_next_hour: {\n    ai: F.ai_forecast,\n    ridge: $('Ridge Baseline').first().json.ridge,\n    lstm: $('LSTM Baseline').first().json.lstm,\n    statistical: { temperature: A.prediction.temperature_next_hour, humidity: A.prediction.humidity_next_hour },\n  },\n  occupancy_now: Object.fromEntries(Object.keys(C.rooms).map(r => [r, s[`${r}_occ`] === 1])),\n  occupancy_next_hour: A.prediction.occupancy_next_hour,\n  temperature_status: N.temperature_status,\n  humidity_status: N.humidity_status,\n  temp_lower: N.temp_lower, temp_upper: N.temp_upper, hum_lower: N.hum_lower, hum_upper: N.hum_upper,\n  anomalies: N.anomalies,\n  recommendation: D.recommendation,\n  recommended_temperature: D.recommended_temperature,\n  recommended_humidity: D.recommended_humidity,\n  future_recommendations: D.future_recommendations || [],\n  actions: $input.all().map(i => ({ entity_id: i.json.entity_id, action: i.json.action, temperature: i.json.temperature, status: i.json.status, reason: i.json.reason || i.json.reject_reason })),\n  ac_targets: A.ac_targets,\n  mock: C.MOCK,\n  _backendBadge: D.source === 'llm' ? 'llm' : 'fallback',\n}}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4980,
+        820
+      ],
+      "id": "92ea4866-bfb6-45ff-b4a4-2b97d494362e",
+      "name": "Build Dashboard Response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        5200,
+        820
+      ],
+      "id": "76651678-2283-4f24-89d8-3473cbcd33ea",
+      "name": "Return Prediction Response"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT CURDATE() AS day,\n(SELECT COUNT(*) FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS snapshots,\n(SELECT ROUND(AVG(temperature),1) FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS avg_temp,\n(SELECT ROUND(MIN(temperature),1) FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS min_temp,\n(SELECT ROUND(MAX(temperature),1) FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS max_temp,\n(SELECT ROUND(AVG(humidity),1) FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS avg_hum,\n(SELECT SUM(kitchen_light = 1 AND kitchen_occ = 0) * 10 FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS kitchen_light_empty_min,\n(SELECT SUM(lab_light = 1 AND lab_occ = 0) * 10 FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS lab_light_empty_min,\n(SELECT SUM(mail_light = 1 AND mail_occ = 0) * 10 FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS mail_light_empty_min,\n(SELECT hour FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }} GROUP BY hour ORDER BY SUM(kitchen_occ + lab_occ + mail_occ) DESC LIMIT 1) AS busiest_hour,\n(SELECT MAX(hour) FROM snapshots WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }} AND (kitchen_occ + lab_occ + mail_occ) > 0) AS last_occupied_hour,\n(SELECT COUNT(*) FROM agent_actions WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }} AND approved = 1) AS actions_approved,\n(SELECT COUNT(*) FROM agent_actions WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }} AND approved = 0 AND action <> 'none') AS actions_rejected,\n(SELECT GROUP_CONCAT(CONCAT(action, ' ', entity_id, ' (', reason, ')') SEPARATOR '; ') FROM agent_actions WHERE ts >= CURDATE() AND mock = {{ $('Config').first().json.MOCK ? 1 : 0 }} AND approved = 1) AS actions_list,\n(SELECT COUNT(*) FROM forecasts f JOIN snapshots s ON s.mock = f.mock AND s.ts BETWEEN f.target_at - INTERVAL 5 MINUTE AND f.target_at + INTERVAL 5 MINUTE WHERE f.made_at >= CURDATE() - INTERVAL 7 DAY AND f.mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS forecast_n_7d,\n(SELECT ROUND(AVG(ABS(f.ridge_temp - s.temperature)),2) FROM forecasts f JOIN snapshots s ON s.mock = f.mock AND s.ts BETWEEN f.target_at - INTERVAL 5 MINUTE AND f.target_at + INTERVAL 5 MINUTE WHERE f.made_at >= CURDATE() - INTERVAL 7 DAY AND f.mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS ridge_mae_7d,\n(SELECT ROUND(AVG(ABS(f.lstm_temp - s.temperature)),2) FROM forecasts f JOIN snapshots s ON s.mock = f.mock AND s.ts BETWEEN f.target_at - INTERVAL 5 MINUTE AND f.target_at + INTERVAL 5 MINUTE WHERE f.made_at >= CURDATE() - INTERVAL 7 DAY AND f.mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS lstm_mae_7d,\n(SELECT ROUND(AVG(ABS(f.ai_temp - s.temperature)),2) FROM forecasts f JOIN snapshots s ON s.mock = f.mock AND s.ts BETWEEN f.target_at - INTERVAL 5 MINUTE AND f.target_at + INTERVAL 5 MINUTE WHERE f.made_at >= CURDATE() - INTERVAL 7 DAY AND f.mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS ai_mae_7d,\n(SELECT ROUND(AVG(ABS(f.actual_now - s.temperature)),2) FROM forecasts f JOIN snapshots s ON s.mock = f.mock AND s.ts BETWEEN f.target_at - INTERVAL 5 MINUTE AND f.target_at + INTERVAL 5 MINUTE WHERE f.made_at >= CURDATE() - INTERVAL 7 DAY AND f.mock = {{ $('Config').first().json.MOCK ? 1 : 0 }}) AS persistence_mae_7d",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        700,
+        1040
+      ],
+      "id": "23b96ec6-3a20-457f-b053-50b9d2981323",
+      "name": "Get Today's Summary",
+      "credentials": {
+        "mySql": {
+          "id": "zR4XF5tm39njrlyA",
+          "name": "MySQL account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Daily review: turn today's numbers into a prompt for future recommendations\nconst r = $input.first().json;\nconst fmt = v => (v === null || v === undefined || v === '') ? 'n/a' : v;\n\nconst chatInput = `You are the Smart Building Review Agent. Below is today's summary of the building (${fmt(r.day)}).\n\nClimate: average ${fmt(r.avg_temp)}°C (min ${fmt(r.min_temp)}, max ${fmt(r.max_temp)}), average humidity ${fmt(r.avg_hum)}%\nSnapshots collected today: ${fmt(r.snapshots)}\nMinutes with a light ON in an EMPTY room: kitchen ${fmt(r.kitchen_light_empty_min)}, lab ${fmt(r.lab_light_empty_min)}, mail room ${fmt(r.mail_light_empty_min)}\nBusiest hour (most rooms occupied): ${fmt(r.busiest_hour)}:00; last hour with anyone present: ${fmt(r.last_occupied_hour)}:00\nAI actions approved today: ${fmt(r.actions_approved)}; rejected by the safety guard: ${fmt(r.actions_rejected)}\nApproved actions: ${fmt(r.actions_list)}\nForecast error over the last 7 days (mean absolute error, °C): Ridge ${fmt(r.ridge_mae_7d)}, LSTM ${fmt(r.lstm_mae_7d)}, AI agent ${fmt(r.ai_mae_7d)}, persistence ${fmt(r.persistence_mae_7d)} (n=${fmt(r.forecast_n_7d)})\n\nWrite recommendations for the FUTURE operation of the building (schedules, setpoints, habits, sensor maintenance)\nand say which forecasting method is currently most accurate. Return JSON only, no markdown:\n{ \"summary\": \"two sentences\", \"recommendations\": [\"...\", \"...\", \"...\"], \"best_forecaster\": \"ridge | lstm | ai | persistence | not enough data\" }`;\n\nreturn [{ json: { chatInput, stats: r } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        1040
+      ],
+      "id": "421aad94-573a-4069-933b-cd114e36b7a1",
+      "name": "Build Review Prompt"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1140,
+        1040
+      ],
+      "id": "17a60218-c985-4c67-93d3-606338fc6857",
+      "name": "Daily Review Agent",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        1140,
+        1260
+      ],
+      "id": "fa184181-3f03-4c81-8694-05167b22c449",
+      "name": "Gemini (Review)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "SnbhGLqgqgbZojh1",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the Review Agent output into a row for the recommendations table\nconst stats = $('Build Review Prompt').first().json.stats;\nconst raw = String($input.first().json.output ?? $input.first().json.text ?? '');\nfunction extractJson(text) {\n  const t = text.trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  try { return JSON.parse(t); } catch (_) {}\n  const a = t.indexOf('{'), b = t.lastIndexOf('}');\n  if (a !== -1 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_) {} }\n  return null;\n}\nconst p = extractJson(raw) || { summary: 'Review agent unavailable today.', recommendations: [], best_forecaster: 'not enough data' };\nconst recs = (p.recommendations || []).map((x, i) => `${i + 1}. ${x}`).join('\\n');\nreturn [{ json: {\n  day: String(stats.day || $now.toFormat('yyyy-MM-dd')).slice(0, 10),\n  summary: p.summary || '',\n  recommendations: recs,\n  best_forecaster: p.best_forecaster || '',\n  email_text: `${p.summary || ''}\\n\\nRecommendations:\\n${recs || '-'}\\n\\nMost accurate forecaster (7 days): ${p.best_forecaster || 'n/a'}`,\n}}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        1040
+      ],
+      "id": "685c8cdd-21e8-4930-bcd7-146aff6d406b",
+      "name": "Parse Review"
+    },
+    {
+      "parameters": {
+        "table": {
+          "__rl": true,
+          "value": "recommendations",
+          "mode": "list",
+          "cachedResultName": "recommendations"
+        },
+        "dataMode": "defineBelow",
+        "valuesToSend": {
+          "values": [
+            {
+              "column": "day",
+              "value": "={{ $json.day }}"
+            },
+            {
+              "column": "summary",
+              "value": "={{ $json.summary }}"
+            },
+            {
+              "column": "recommendations",
+              "value": "={{ $json.recommendations }}"
+            },
+            {
+              "column": "best_forecaster",
+              "value": "={{ $json.best_forecaster }}"
+            }
+          ]
+        },
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        1680,
+        960
+      ],
+      "id": "29bf8c19-9616-4f6e-922b-8f3a124576ca",
+      "name": "Save Recommendations",
+      "credentials": {
+        "mySql": {
+          "id": "zR4XF5tm39njrlyA",
+          "name": "MySQL account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.EMAIL }}",
+        "subject": "=Daily building report {{ $json.day }}",
+        "emailType": "text",
+        "message": "={{ $json.email_text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1680,
+        1140
+      ],
+      "id": "c5a4134b-19dc-4236-9d1b-3c310df86b9d",
+      "name": "Email Daily Report",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "# START HERE\n\n**What this workflow does**\nEvery 10 min it reads Home Assistant, saves a snapshot, predicts the next hour (Ridge, LSTM and the Gemini Forecast Agent side by side), detects anomalies, and the Decision Agent switches lights, the AC setpoint, plugs and the TV. Every decision passes the **Safety Guard** first. At 20:00 a review agent writes recommendations for the future.\n\n**1. Database**\nRun the SQL in the yellow note (left) in the same MySQL database as your Junior `AgentLogs` table.\n\n**2. Credentials**\nOpen each node with a warning icon and pick your credential: Home Assistant, MySQL, Google Gemini (4 model nodes), Gmail (4 nodes), MQTT.\n\n**3. Try it safely (MOCK mode, default)**\nClick **Execute workflow** next to \"Every 10 Minutes\". Fake sensor data + 14 days of synthetic history are used and **no device is switched** (actions are logged as \"dry run\"). Open *Analyze*, *Ridge Baseline*, *LSTM Baseline*, the three agents and *Safety Guard* to see each step. Without Gemini every step falls back to rules, so it still runs.\n\n**4. Fill in the Config node**\n- `EMAIL` for alerts and approvals\n- `climate.lab_ac` → your real AC entity (or `''` if none)\n- plug switch names (`switch.coffee_machine`, …)\nFind them in Home Assistant → Developer tools → States.\n\n**5. Go live**\n`MOCK: false`, keep `MODE: 'recommend'` (email approval for every action), then **Activate** the workflow. After a week of good decisions in `agent_actions`, switch to `MODE: 'auto'`.\n\n**6. Dashboard**\nPOST to `/webhook/agenticAI-live` returns the Junior-style JSON plus forecasts from all three methods, anomalies, actions and recommendations.\n",
+        "height": 1220,
+        "width": 640,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -560
+      ],
+      "id": "6bb5c12f-3baf-40fd-8cec-47c0dda8ce30",
+      "name": "Note: Start Here"
+    },
+    {
+      "parameters": {
+        "content": "# Database (MySQL)\n\nRun once:\n\n```\nCREATE TABLE snapshots (\n id INT AUTO_INCREMENT PRIMARY KEY, ts DATETIME NOT NULL,\n hour TINYINT, weekday TINYINT,\n temperature FLOAT, humidity FLOAT, pressure FLOAT,\n kitchen_occ TINYINT, kitchen_occ_min INT, kitchen_light TINYINT,\n lab_occ TINYINT, lab_occ_min INT, lab_light TINYINT,\n mail_occ TINYINT, mail_occ_min INT, mail_light TINYINT,\n tv TINYINT, door TINYINT, door_min INT, temp_min INT,\n p_coffee FLOAT, p_kettle FLOAT, p_microwave FLOAT,\n p_water FLOAT, p_printer FLOAT,\n ac_json TEXT, unavailable TEXT, mock TINYINT DEFAULT 0,\n INDEX (ts));\n\nCREATE TABLE forecasts (\n id INT AUTO_INCREMENT PRIMARY KEY,\n made_at DATETIME, target_at DATETIME, actual_now FLOAT,\n ridge_temp FLOAT, ridge_hum FLOAT,\n lstm_temp FLOAT, lstm_hum FLOAT,\n ai_temp FLOAT, ai_hum FLOAT,\n ridge_method VARCHAR(60), lstm_method VARCHAR(60),\n ai_source VARCHAR(30), mock TINYINT DEFAULT 0,\n INDEX (target_at));\n\nCREATE TABLE agent_actions (\n id INT AUTO_INCREMENT PRIMARY KEY, ts DATETIME,\n source VARCHAR(20), entity_id VARCHAR(120),\n action VARCHAR(30), temperature FLOAT NULL,\n reason TEXT, confidence FLOAT, approved TINYINT,\n reject_reason VARCHAR(120), status VARCHAR(40),\n summary TEXT, recommendation TEXT,\n decision_source VARCHAR(30), mock TINYINT DEFAULT 0,\n INDEX (ts));\n\nCREATE TABLE recommendations (\n id INT AUTO_INCREMENT PRIMARY KEY, day DATE,\n summary TEXT, recommendations TEXT,\n best_forecaster VARCHAR(30),\n created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);\n```\n\n**Compare the forecasters (for the report):**\n\n```\nSELECT COUNT(*) AS n,\n ROUND(AVG(ABS(f.ridge_temp - s.temperature)),2) AS ridge_mae,\n ROUND(AVG(ABS(f.lstm_temp  - s.temperature)),2) AS lstm_mae,\n ROUND(AVG(ABS(f.ai_temp    - s.temperature)),2) AS ai_mae,\n ROUND(AVG(ABS(f.actual_now - s.temperature)),2) AS persistence_mae\nFROM forecasts f JOIN snapshots s\n ON s.mock = f.mock\n AND s.ts BETWEEN f.target_at - INTERVAL 5 MINUTE\n              AND f.target_at + INTERVAL 5 MINUTE\nWHERE f.mock = 0;\n```\n\nBefore going live: `DELETE FROM snapshots WHERE mock = 1;` (same for the other tables).\n",
+        "height": 1220,
+        "width": 640,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1140,
+        -560
+      ],
+      "id": "593d3521-6edd-4cba-817c-99edbd86a750",
+      "name": "Note: Database"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Sense & remember\nReads every Home Assistant entity, builds one snapshot, saves it, loads the last 14 days.",
+        "height": 640,
+        "width": 1060,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        120
+      ],
+      "id": "ff5f7544-953f-4c4f-bdf0-4ba0e519e453",
+      "name": "Note: Sense"
+    },
+    {
+      "parameters": {
+        "content": "## 2. Baselines\nRidge regression and LSTM forecast the next hour from the same history, for comparison with the AI agent.",
+        "height": 380,
+        "width": 420,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1740,
+        120
+      ],
+      "id": "5acc70db-a300-48cd-88b0-e73cb8cdf861",
+      "name": "Note: Baselines"
+    },
+    {
+      "parameters": {
+        "content": "## 3. AI agents (Junior chain, now on live data)\nForecast Agent → Anomaly Agent → Decision Agent. If Gemini fails, each step falls back to the statistical / rule-based result.",
+        "height": 640,
+        "width": 2300,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2400,
+        120
+      ],
+      "id": "da76a7fb-b238-40d0-bd3d-ee98eaaeb839",
+      "name": "Note: Agents"
+    },
+    {
+      "parameters": {
+        "content": "## 4. Safety guard & act\nEvery decision is checked, logged, then executed (auto), sent for email approval (recommend) or only logged (MOCK).",
+        "height": 1080,
+        "width": 1880,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4700,
+        -60
+      ],
+      "id": "65dfb5ae-323a-472b-adbf-ad5d2d4813a4",
+      "name": "Note: Act"
+    },
+    {
+      "parameters": {
+        "content": "## 5. Daily review (20:00)\nSummarises the day, compares forecast errors (Ridge vs LSTM vs AI) and writes recommendations for the future.",
+        "height": 520,
+        "width": 1280,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        900
+      ],
+      "id": "5afdcd31-b984-4f67-a1ad-b24b9793a062",
+      "name": "Note: Daily"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 10 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prediction API Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Review at 20:00": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Daily Run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Run?": {
+      "main": [
+        [
+          {
+            "node": "Get Today's Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get All States",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All States": {
+      "main": [
+        [
+          {
+            "node": "Build Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Save Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Get History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get History": {
+      "main": [
+        [
+          {
+            "node": "Analyze",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze": {
+      "main": [
+        [
+          {
+            "node": "High Alert?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Ridge Baseline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Alert?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ridge Baseline": {
+      "main": [
+        [
+          {
+            "node": "LSTM Baseline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LSTM Baseline": {
+      "main": [
+        [
+          {
+            "node": "Needs AI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs AI?": {
+      "main": [
+        [
+          {
+            "node": "Generate Prediction Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini (Forecast)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Forecast Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Prediction Prompt": {
+      "main": [
+        [
+          {
+            "node": "Forecast Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forecast Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Forecast Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Forecast Output": {
+      "main": [
+        [
+          {
+            "node": "Log Forecasts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate Anomaly Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini (Anomaly)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Anomaly Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Anomaly Prompt": {
+      "main": [
+        [
+          {
+            "node": "Anomaly Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anomaly Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Anomaly Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Anomaly Output": {
+      "main": [
+        [
+          {
+            "node": "Generate Recommendation Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini (Decision)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Decision Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Recommendation Prompt": {
+      "main": [
+        [
+          {
+            "node": "Decision Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Decision Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Decision Output": {
+      "main": [
+        [
+          {
+            "node": "Safety Guard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety Guard": {
+      "main": [
+        [
+          {
+            "node": "Log Decisions",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Execute Now?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Ask Approval?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Dashboard Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Approval?": {
+      "main": [
+        [
+          {
+            "node": "Ask for Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask for Approval": {
+      "main": [
+        [
+          {
+            "node": "Approved by Human?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Now?": {
+      "main": [
+        [
+          {
+            "node": "Set AC or Switch?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved by Human?": {
+      "main": [
+        [
+          {
+            "node": "Set AC or Switch?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set AC or Switch?": {
+      "main": [
+        [
+          {
+            "node": "Set AC Temperature",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Switch Device",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Device": {
+      "main": [
+        [
+          {
+            "node": "Has MQTT Topic?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has MQTT Topic?": {
+      "main": [
+        [
+          {
+            "node": "Publish MQTT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Dashboard Response": {
+      "main": [
+        [
+          {
+            "node": "Return Prediction Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Today's Summary": {
+      "main": [
+        [
+          {
+            "node": "Build Review Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini (Review)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Daily Review Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Review Prompt": {
+      "main": [
+        [
+          {
+            "node": "Daily Review Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Review Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Review": {
+      "main": [
+        [
+          {
+            "node": "Save Recommendations",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dubai"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

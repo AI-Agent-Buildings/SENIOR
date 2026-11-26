@@ -1,0 +1,82 @@
+// Summarise results.jsonl -> llm_results.json and ../../paper/llm_results.tex
+const fs = require("fs"), path = require("path");
+const HERE = __dirname;
+// results file: the one the evaluation just wrote, else the most recent results-<model>.jsonl in this folder
+const RESULTS = process.env.AERIS_RESULTS || fs.readdirSync(HERE).filter(f => /^results.*\.jsonl$/.test(f))
+  .map(f => path.join(HERE, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+if (!RESULTS) { console.error("No results file found - run run_llm_eval.js first."); process.exit(1); }
+// Paid-tier list prices, USD per 1M tokens (output includes thinking tokens). Check ai.google.dev/gemini-api/docs/pricing
+// and override with AERIS_PRICE="input,output" if they differ.
+const PRICES = { "gpt-5.6-luna": [0.20, 1.20], "gpt-6-luna": [0.10, 0.50], "gpt-5.4-nano": [0.20, 1.25], "gpt-5.4-mini": [0.75, 4.50],
+                 "gemini-2.5-flash": [0.30, 2.50], "gemini-3.8-flash": [0.75, 3.75] }, USD_AED = 3.6725;
+const rows = fs.readFileSync(RESULTS, "utf8").split("\n").filter(Boolean).map(JSON.parse);
+const A = rows.filter(r => r.part === "A"), B = rows.filter(r => r.part === "B");
+const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))]; };
+function m(y, p) { const e = p.map((v, i) => v - y[i]); const mae = mean(e.map(Math.abs)); const rmse = Math.sqrt(mean(e.map(x => x * x)));
+  const mape = mean(e.map((x, i) => Math.abs(x) / Math.abs(y[i]))) * 100; const my = mean(y); const r2 = 1 - e.reduce((s, x) => s + x * x, 0) / y.reduce((s, v) => s + (v - my) ** 2, 0);
+  return { n: y.length, MAE: mae, RMSE: rmse, MAPE: mape, R2: r2 }; }
+const MODEL_USED = rows[0] && rows[0].model;
+const pr = process.env.AERIS_PRICE ? process.env.AERIS_PRICE.split(",").map(Number) : (PRICES[MODEL_USED] || [NaN, NaN]);
+const PRICE = { in: pr[0], out: pr[1] };
+const out = { model: MODEL_USED, price_usd_per_1M: PRICE, n_A: A.length, n_B: B.length, accuracy: [], reps_sd: [] };
+for (const room of [2, 1]) for (const h of [...new Set(A.map(r => r.h))].sort()) for (const [v, a, l] of [["temp", "actual_t", "llm_t"], ["hum", "actual_h", "llm_h"]]) {
+  const sel = A.filter(r => r.room === room && r.h === h); if (!sel.length) continue;
+  const reps = [...new Set(sel.map(r => r.rep))];
+  const perRep = reps.map(rep => m(sel.filter(r => r.rep === rep).map(r => r[a]), sel.filter(r => r.rep === rep).map(r => r[l])));
+  const anc = m(sel.filter(r => r.rep === reps[0]).map(r => r[a]), sel.filter(r => r.rep === reps[0]).map(r => r[v === "temp" ? "anchor_t" : "anchor_h"]));
+  out.accuracy.push({ room, h, var: v, n: perRep[0].n, llm_MAE: mean(perRep.map(x => x.MAE)), llm_MAE_sd: Math.sqrt(mean(perRep.map(x => (x.MAE - mean(perRep.map(y => y.MAE))) ** 2))),
+    llm_RMSE: mean(perRep.map(x => x.RMSE)), llm_R2: mean(perRep.map(x => x.R2)), anchor_MAE: anc.MAE, anchor_RMSE: anc.RMSE, anchor_R2: anc.R2 });
+}
+const allF = rows;
+out.forecast_json_valid = mean(allF.map(r => r.f_json ? 1 : 0));
+out.fallback_rate = mean(allF.map(r => r.source !== "llm" ? 1 : 0));
+out.clip_rate = mean(allF.map(r => r.clipped ? 1 : 0));
+out.retry_rate = mean(allF.map(r => (r.f_attempts || 1) > 1 ? 1 : 0));
+out.lat_forecast_med_s = q(allF.filter(r => r.f_ok).map(r => r.f_ms), 0.5) / 1000;
+out.lat_forecast_p95_s = q(allF.filter(r => r.f_ok).map(r => r.f_ms), 0.95) / 1000;
+if (B.length) {
+  const tot = B.map(r => (r.f_ms + r.a_ms + r.d_ms + r.prepare_ms + (r.post_ms || 0)) / 1000);
+  out.lat_pipeline_med_s = q(tot, 0.5); out.lat_pipeline_p95_s = q(tot, 0.95); out.lat_pipeline_mean_s = mean(tot);
+  out.json_valid_all = mean(B.map(r => (r.f_json && r.a_json && r.d_json) ? 1 : 0));
+  out.json_valid_anomaly = mean(B.map(r => r.a_json ? 1 : 0)); out.json_valid_decision = mean(B.map(r => r.d_json ? 1 : 0));
+  out.setpoint_consistent = mean(B.map(r => (r.rec_T === r.plan_T || (r.rec_T == null && r.plan_T == null)) ? 1 : 0));
+  const tok = (u, k) => (u && u[k]) || 0;
+  const tin = B.map(r => tok(r.f_usage, "promptTokenCount") + tok(r.a_usage, "promptTokenCount") + tok(r.d_usage, "promptTokenCount"));
+  const tout = B.map(r => ["f_usage", "a_usage", "d_usage"].reduce((s, k) => s + tok(r[k], "candidatesTokenCount") + tok(r[k], "thoughtsTokenCount"), 0));
+  out.tokens_in_per_request = mean(tin); out.tokens_out_per_request = mean(tout);
+  out.usd_per_request = (out.tokens_in_per_request * PRICE.in + out.tokens_out_per_request * PRICE.out) / 1e6;
+  out.usd_per_month_hourly_3rooms = out.usd_per_request * 24 * 30 * 3;
+  out.aed_per_month_hourly_3rooms = out.usd_per_month_hourly_3rooms * USD_AED;
+}
+fs.writeFileSync(path.join(HERE, "llm_results.json"), JSON.stringify(out, null, 1));
+// ---------- LaTeX ----------
+const f = (x, d = 2) => (x == null || !Number.isFinite(x) ? "--" : x.toFixed(d));
+const pct = (x) => (x == null ? "--" : (100 * x).toFixed(1) + "\\%");
+let tex = `% generated by repro/llm_eval/summarise.js from ${rows.length} runs (${out.model})\n`;
+const macro = (n, v) => { tex += `\\providecommand{\\${n}}{}\\renewcommand{\\${n}}{${v}}\n`; };
+macro("LLMmodel", out.model || "--");
+const prov = (rows[0] && rows[0].provider) || (/^gpt|^o\d/.test(out.model || "") ? "openai" : "gemini");
+macro("LLMprovider", prov === "openai" ? "OpenAI" : "Google Gemini");
+macro("LLMtemps", rows.every(r => r.temperature_sent !== false) ? "at temperatures 0.2, 0.2 and 0.3" : "at the model's default temperature (it accepts no other value)"); macro("LLMnA", String(out.n_A)); macro("LLMnB", String(out.n_B));
+macro("LLMjson", pct(out.forecast_json_valid)); macro("LLMfallback", pct(out.fallback_rate)); macro("LLMclip", pct(out.clip_rate)); macro("LLMretry", pct(out.retry_rate));
+macro("LLMlatF", f(out.lat_forecast_med_s, 1)); macro("LLMlatFp", f(out.lat_forecast_p95_s, 1));
+macro("LLMlatP", f(out.lat_pipeline_med_s, 1)); macro("LLMlatPp", f(out.lat_pipeline_p95_s, 1)); macro("LLMjsonAll", pct(out.json_valid_all));
+macro("LLMsetpoint", pct(out.setpoint_consistent)); macro("LLMtokIn", f(out.tokens_in_per_request, 0)); macro("LLMtokOut", f(out.tokens_out_per_request, 0));
+macro("LLMpriceIn", f(PRICE.in, 2)); macro("LLMpriceOut", f(PRICE.out, 2));
+macro("LLMusd", f(out.usd_per_request * 1000, 2)); macro("LLMaedMonth", f(out.aed_per_month_hourly_3rooms, 0));
+const cell = (room, h, v) => out.accuracy.find(a => a.room === room && a.h === h && a.var === v);
+let rowsTex = "";
+for (const [room, name] of [[2, "Lab"], [1, "Kitchen/Mailroom"]]) for (const v of ["temp", "hum"]) {
+  const c1 = cell(room, 1, v), c2 = cell(room, 2, v);
+  rowsTex += `${name} & ${v === "temp" ? "T" : "RH"} & ${f(c1 && c1.anchor_MAE)} & ${f(c1 && c1.llm_MAE)}${c1 ? " $\\pm$ " + f(c1.llm_MAE_sd) : ""} & ${f(c2 && c2.anchor_MAE)} & ${f(c2 && c2.llm_MAE)}${c2 ? " $\\pm$ " + f(c2.llm_MAE_sd) : ""} \\\\\n`;
+}
+macro("LLMtableRows", rowsTex.trim());
+if (process.env.AERIS_STUB === "1" || rows.some(r => r.stub)) console.log("Stub run: llm_results.tex NOT written (paper keeps its placeholders).");
+else {
+  fs.writeFileSync(path.join(HERE, "llm_results.tex"), tex);
+  const pd = path.join(HERE, "..", "..", "paper");
+  if (fs.existsSync(pd)) fs.writeFileSync(path.join(pd, "llm_results.tex"), tex);
+  console.log("wrote llm_eval/llm_results.tex  ->  upload it to the root of the Overleaf project and recompile");
+}
+console.log(JSON.stringify(out, null, 1));

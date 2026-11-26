@@ -1,0 +1,135 @@
+{
+  "name": "AERIS Equipment Model-Specific Baselines + Anomalies",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "equipment",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "75501dd5-4f0b-4846-9a47-1b5f6361c901",
+      "name": "Equipment API Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        180,
+        220
+      ],
+      "webhookId": "6cb8470e-a75b-4008-ab1a-3139cd56a1de"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "191O-24hGGoAB53cA3naGscSAA5PcIC51VHn8wqW-HwE",
+          "mode": "list",
+          "cachedResultName": "sensor data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/191O-24hGGoAB53cA3naGscSAA5PcIC51VHn8wqW-HwE/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1905908287,
+          "mode": "list",
+          "cachedResultName": "sensor data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/191O-24hGGoAB53cA3naGscSAA5PcIC51VHn8wqW-HwE/edit#gid=1905908287"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        400,
+        220
+      ],
+      "id": "a48a4577-249e-40a7-b737-0cccd1eb0af4",
+      "name": "Load Equipment History",
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x0T8pM5AAbJPbwKz",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Equipment API Webhook').first().json.body || {};\nconst requested = new Date(req.date);\nif (!Number.isFinite(requested.getTime())) throw new Error('Valid ISO date is required');\nconst room = Number(req.room_id || 1);\nconst selectedModel = ['regression','lstm','agentic'].includes(String(req.model||'').toLowerCase()) ? String(req.model).toLowerCase() : 'regression';\nconst rows = $input.all();\nfunction dateOf(v) {\n if(typeof v==='number') return new Date((v-25569)*86400000-4*3600000);\n if(!v) return new Date(NaN);\n let s=String(v).trim().replace(' ','T');\n if(/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(?::\\d\\d(?:\\.\\d+)?)?$/.test(s))s+='+04:00';\n return new Date(s);\n}\nconst definitions = [\n {key:'kitchen_light_on',label:'Kitchen lights',unit:'state',area:'Kitchen',kind:'switch'},\n {key:'microwave_power_w',label:'Microwave',unit:'W',area:'Kitchen',kind:'power',active:50},\n {key:'coffee_machine_power_w',label:'Coffee machine',unit:'W',area:'Kitchen',kind:'power',active:50},\n {key:'kettle_power_w',label:'Kettle',unit:'W',area:'Kitchen',kind:'power',active:100},\n {key:'water_dispenser_power_w',label:'Water dispenser',unit:'W',area:'Kitchen',kind:'power',active:60},\n {key:'lab_light_on',label:'Lab lights',unit:'state',area:'Lab',kind:'switch'},\n {key:'lab_pc_on',label:'Lab PC',unit:'state',area:'Lab',kind:'switch'},\n {key:'mailroom_light_on',label:'Mailroom lights',unit:'state',area:'Mailroom',kind:'switch'},\n {key:'mailroom_occupied',label:'Mailroom occupancy',unit:'state',area:'Mailroom',kind:'switch'},\n {key:'printer_power_w',label:'Printer',unit:'W',area:'Mailroom',kind:'power',active:50},\n {key:'corridor_tv_power_w',label:'Corridor TV',unit:'W',area:'Shared',kind:'power',active:20}\n];\nlet best=null, diff=Infinity, latest=null, latestDate=-Infinity;\nfor(const it of rows){const r=it.json||{};const d=dateOf(r.timestamp);const ms=d.getTime();if(!Number.isFinite(ms))continue;\n if(ms>latestDate){latestDate=ms;latest={r,d};}\n const delta=Math.abs(ms-requested.getTime());if(delta<diff){best={r,d};diff=delta;}\n}\n// Use exact matching hourly records only. Never describe historical data as live.\nconst match=diff<=30*60*1000?best:null;\nconst r=match?.r||{};\nconst devices=definitions.map(x=>{\n const raw=r[x.key];const value=raw==null||String(raw).trim()===''?null:Number(String(raw).replace(/,/g,''));\n const n=Number.isFinite(value)?value:null;\n return {key:x.key,label:x.label,area:x.area,unit:x.unit,value:n,kind:x.kind,\n  state:n==null?'Unavailable':x.kind==='switch'?(n>=0.5?'On / occupied':'Off / unoccupied'):(n>=x.active?'Active':'Low / standby'),\n  active_threshold_w:x.kind==='power'?x.active:null};\n});\nconst flags=[];\nif(match){const hr=Number(new Date(match.d.getTime()+4*3600000).getUTCHours());const outside=hr<8||hr>=18;\n for(const d of devices){if(d.value==null)continue;\n if(outside && ((d.kind==='power'&&d.value>=d.active_threshold_w)||(d.kind==='switch'&&d.value>=0.5&&d.key!=='mailroom_occupied')))\n flags.push(`${d.label}: activity recorded outside assumed office hours (08:00\u201318:00). Review whether this was necessary.`);\n }\n}\n// Historical baseline forecasts and retrospective anomalies for EVERY available device.\n// Train on rows strictly BEFORE the requested timestamp to prevent look-ahead leakage.\n// Same-hour historical analogues are used; this is NOT an LSTM/Ridge-trained appliance forecast.\nconst past=[];\nfor(const it of rows){const v=it.json||{},dt=dateOf(v.timestamp);if(Number.isFinite(dt.getTime())&&dt.getTime()<requested.getTime())past.push({v,dt});}\nconst month=(dt)=>new Date(dt.getTime()+4*3600000).getUTCMonth();\nconst hour=(dt)=>new Date(dt.getTime()+4*3600000).getUTCHours();\nconst day=(dt)=>new Date(dt.getTime()+4*3600000).getUTCDay();\nconst weekday=(dt)=>day(dt)!==0&&day(dt)!==6;\nconst numeric=(v)=>v===null||v===undefined||String(v).trim()===''?null:Number(String(v).replace(/,/g,''));\nconst equipment_anomalies=[], equipment_predictions=[];\nfor(const dev of devices){\n const candidates=past.filter(x=>hour(x.dt)===hour(requested)&&weekday(x.dt)===weekday(requested));\n const seasonal=candidates.filter(x=>month(x.dt)===month(requested));\n const sample=(seasonal.length>=12?seasonal:candidates).map(x=>numeric(x.v[dev.key])).filter(x=>x!==null&&Number.isFinite(x));\n const count=sample.length;\n const mean=count?sample.reduce((a,b)=>a+b,0)/count:null;\n const variance=count>=2?sample.reduce((a,b)=>a+(b-mean)**2,0)/(count-1):null;\n const std=variance===null?null:Math.sqrt(variance);\n const value=dev.value;\n const z=(value!==null&&mean!==null&&std!==null&&std>1e-9)?(value-mean)/std:null;\n const isSwitch=dev.kind==='switch';\n const forecast=mean===null?null:Number((isSwitch?Math.max(0,Math.min(1,mean)):Math.max(0,mean)).toFixed(3));\n // Different historical equipment estimators. These are independently calculated\n // baselines, NOT trained appliance Ridge/LSTM neural networks.\n const seq=past.filter(x=>Number.isFinite(numeric(x.v[dev.key]))).sort((a,b)=>a.dt-b.dt);\n const last=seq.slice(-168).map(x=>({t:x.dt.getTime(),y:numeric(x.v[dev.key])}));\n const recent=last.slice(-24);\n const weighted=(values,alpha)=>{let v=null;for(const x of values)v=v===null?x.y:alpha*x.y+(1-alpha)*v;return v;};\n const smooth=weighted(recent,0.18);\n // Regression baseline: least-squares slope over recent readings with\n // seasonal mean as intercept anchor. Clamp to observed range for stability.\n const regressionEstimate=(()=>{if(last.length<12)return mean;\n   const ys=last.map(x=>x.y),N=ys.length,mx=(N-1)/2,my=ys.reduce((a,b)=>a+b,0)/N;\n   let cov=0,den=0;for(let i=0;i<N;i++){cov+=(i-mx)*(ys[i]-my);den+=(i-mx)**2;}\n   const trend=den?cov/den:0;const raw=(mean===null?my:0.8*mean+0.2*my)+trend;\n   const lo=Math.min(...ys),hi=Math.max(...ys);return Math.max(lo,Math.min(hi,raw));})();\n // Sequential forecast baseline: exponentially weighted recent sequence\n // combined with the same-hour seasonality. NOT a trained LSTM.\n const sequentialEstimate=smooth===null?mean:mean===null?smooth:0.65*smooth+0.35*mean;\n // Agentic equipment baseline: deterministic evidence-weighted ensemble;\n // the separate Agentic workflow provides natural-language reasoning.\n const ensembleEstimate=regressionEstimate===null?sequentialEstimate:sequentialEstimate===null?regressionEstimate:0.4*regressionEstimate+0.6*sequentialEstimate;\n const estimate=selectedModel==='regression'?regressionEstimate:selectedModel==='lstm'?sequentialEstimate:ensembleEstimate;\n const modelForecast=estimate===null?null:Number((isSwitch?Math.max(0,Math.min(1,estimate)):Math.max(0,estimate)).toFixed(3));\n const method=selectedModel==='regression'?'recent-trend linear regression + same-hour seasonality':selectedModel==='lstm'?'recent-sequence exponential smoothing + seasonality (LSTM proxy, not trained network)':'evidence-weighted regression/sequence ensemble + separate Agentic AI reasoning';\n const prediction={key:dev.key,device:dev.label,area:dev.area,unit:isSwitch?'probability of on / occupied':'W',\n  predicted_value:modelForecast,method,historical_samples:count,\n  disclaimer:isSwitch?'Probability based on historical binary/fractional flags; not a confirmed future state.':'Historical model-specific estimator; not a trained Ridge/LSTM appliance model.'};\n equipment_predictions.push(prediction);\n dev.baseline_prediction=forecast;\n dev.baseline_samples=count;\n dev.anomaly_status='Not assessed';dev.anomaly_reasons=[];\n if(value===null){dev.anomaly_reasons.push('No historical reading for this hour.');continue;}\n if(!isSwitch&&value<0){dev.anomaly_status='Review';dev.anomaly_reasons.push('Negative power reading: check sensor data quality.');}\n if(!isSwitch&&count>=12&&z!==null&&z>2){dev.anomaly_status='Review';dev.anomaly_reasons.push('Above the historical same-hour baseline by more than 2 standard deviations.');}\n if(!isSwitch&&count>=12&&z!==null&&z< -2){dev.anomaly_status='Review';dev.anomaly_reasons.push('Below the historical same-hour baseline by more than 2 standard deviations.');}\n const outOfHours=!(weekday(match.d)&&hour(match.d)>=8&&hour(match.d)<18);\n const active=isSwitch?value>=0.5:value>=dev.active_threshold_w;\n if(outOfHours&&active&&dev.key!=='mailroom_occupied'){\n  dev.anomaly_status='Review';dev.anomaly_reasons.push('Activity outside assumed weekday office hours (08:00\u201318:00).');\n }\n if(dev.key==='mailroom_light_on'&&value>=0.5&&numeric(r.mailroom_occupied)===0){\n  dev.anomaly_status='Review';dev.anomaly_reasons.push('Mailroom light on while occupancy sensor reports unoccupied.');\n }\n if(dev.anomaly_status==='Not assessed')dev.anomaly_status=count>=12?'Within checked rules':'Insufficient baseline';\n if(dev.anomaly_status==='Review')equipment_anomalies.push({key:dev.key,device:dev.label,area:dev.area,status:'Review',reading:value,unit:dev.unit,\n  baseline_mean:forecast,baseline_std:std===null?null:Number(std.toFixed(3)),z_score:z===null?null:Number(z.toFixed(2)),\n  reasons:dev.anomaly_reasons,source:'historical rules and same-hour baseline',historical_samples:count});\n}\n// Evidence-based device actions. Every model sees these same measured-data actions.\n// They are suggestions to inspect/verify, NOT proof of waste or automated control.\nconst recommendations=[];\nif(match){\n const dubai=new Date(match.d.getTime()+4*3600000);\n const hour=dubai.getUTCHours(), dow=dubai.getUTCDay();\n const working=(dow!==0&&dow!==6&&hour>=8&&hour<18);\n const devByKey=Object.fromEntries(devices.map(x=>[x.key,x]));\n const suggestions={\n  microwave_power_w:'Check whether the microwave is being used legitimately; switch it off after use if safe.',\n  coffee_machine_power_w:'Check whether the coffee machine needs to remain powered; use its approved standby or shutdown procedure when unused.',\n  kettle_power_w:'Check for an unattended kettle or unusual operation; disconnect only when safe.',\n  water_dispenser_power_w:'Check the dispenser schedule and manufacturer guidance before changing its power or cooling settings.',\n  printer_power_w:'Check queued print jobs and enable approved printer sleep settings when idle.',\n  corridor_tv_power_w:'Check whether corridor signage is required at this hour; schedule the TV off when not needed.',\n  kitchen_light_on:'Check whether kitchen lighting is needed; switch off if the area is empty.',\n  lab_light_on:'Check whether lab lighting is needed; switch off if the area is empty.',\n  mailroom_light_on:'Check whether mailroom lighting is needed; switch off if the area is empty.',\n  lab_pc_on:'Check whether a scheduled task requires the lab PC; use approved sleep settings when idle.'\n };\n for(const dev of devices){\n  if(dev.value===null || !suggestions[dev.key])continue;\n  const active=dev.kind==='power'?dev.value>=dev.active_threshold_w:dev.value>=0.5;\n  if(!active)continue;\n  if(!working){\n   recommendations.push({device:dev.label,key:dev.key,area:dev.area,priority:'Review',reading:dev.value,unit:dev.unit,\n    reason:`Recorded activity outside assumed weekday office hours (08:00\u201318:00).`,action:suggestions[dev.key],source:'historical_sensor_rule'});\n  }\n }\n // Explain all statistically unusual devices and any occupancy-based anomalies.\n const existing=new Set(recommendations.map(x=>x.key));\n for(const a of equipment_anomalies){if(existing.has(a.key))continue;\n  const device=devices.find(x=>x.key===a.key);\n  recommendations.push({device:a.device,key:a.key,area:a.area,priority:'Review',reading:a.reading,unit:a.unit,\n   reason:a.reasons.join(' '),action:suggestions[a.key]||'Inspect the device and verify sensor calibration and operating requirements.',source:'historical_anomaly_rule'});\n }\n // Do not infer that the mailroom is empty from fractional occupancy readings.\n if(recommendations.length===0){\n  recommendations.push({device:'Building equipment',key:'general',area:'All',priority:'Routine',reading:null,unit:null,\n   reason:'No rule-triggering activity in this historical sample.',\n   action:'Continue monitoring power trends; review operating schedules and equipment standby policies before making changes.',source:'historical_sensor_rule'});\n }\n}\nreturn [{json:{source:'historical_google_sheet',requested_date:requested.toISOString(),sample_timestamp:match?match.d.toISOString():null,latest_available_timestamp:latest?latest.d.toISOString():null,matched:!!match,room_id:room,selected_model:selectedModel,devices,equipment_predictions,equipment_anomalies,energy_flags:flags,equipment_recommendations:recommendations,disclaimer:'Historical sensor readings, not live equipment status. Activity thresholds are configurable heuristics; flags are not confirmed waste or measured savings.'}}];"
+      },
+      "id": "5a0a9bc7-961f-492f-84c7-36ebe9960bb2",
+      "name": "Build Equipment Snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "9c8e6e57-0e19-4882-b26b-dde141274e97",
+      "name": "Return Equipment Snapshot",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        840,
+        220
+      ]
+    }
+  ],
+  "connections": {
+    "Equipment API Webhook": {
+      "main": [
+        [
+          {
+            "node": "Load Equipment History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Equipment History": {
+      "main": [
+        [
+          {
+            "node": "Build Equipment Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Equipment Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Return Equipment Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

@@ -1,0 +1,492 @@
+{
+ "name": "AERIS Autonomous Agent",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 15
+      }
+     ]
+    }
+   },
+   "id": "d352e19a-619d-575d-9128-b6ff3249f9f2",
+   "name": "Every 15 Minutes",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "autonomous",
+    "authentication": "headerAuth",
+    "responseMode": "lastNode",
+    "responseData": "firstEntryJson",
+    "options": {
+     "allowedOrigins": "*"
+    }
+   },
+   "id": "e6388179-68e3-5c74-b577-fae8cc82c617",
+   "name": "Agent Control Webhook",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    420
+   ],
+   "webhookId": "aeris-autonomous",
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "aerisDashKey01",
+     "name": "AERIS dashboard key"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "// ===================== AERIS Autonomous Agent · Settings =====================\n// Everything the agent is allowed to do is listed here. Edit this node only.\n// The agent only switches devices OFF, only the devices listed in DEVICES, through the standard Home Assistant\n// turn_off service. The one exception: a device marked restore:true that the agent itself switched off after hours\n// is switched back on (turn_on) at the start of the next working day. It never touches HVAC, the fridge or the\n// water dispenser, and never changes the Home Assistant configuration or the digital twin.\nconst CONFIG = {\n  TIMEZONE: \"Asia/Dubai\",\n  UTC_OFFSET_H: 4,                 // fallback if the time-zone database is missing\n\n  // live = acts on its own · dry_run = decides and logs \"would switch off\" but does nothing · off = paused.\n  // This is the starting mode; the switch in the AERIS dashboard (or POST {action:\"set_mode\"}) overrides it.\n  DEFAULT_MODE: \"live\",\n\n  // ---------- forecasting models the agent chooses between ----------\n  BASE_URL: \"https://n8n.srv1380314.hstgr.cloud/webhook\",\n  MODELS: {\n    regression: { label: \"Regression (Ridge)\", path: \"pred\", enabled: true, cost: 1 },\n    lstm: { label: \"LSTM\", path: \"LSTM\", enabled: true, cost: 2 },\n    agentic: { label: \"Agentic AI (LLM)\", path: \"agenticAI\", enabled: true, cost: 3 },\n  },\n  // Used until enough forecasts have been checked against real readings (hourly validation in the paper:\n  // the agentic workflow's adaptive anchor had the best mean rank, then the regression).\n  PRIOR_ORDER: [\"agentic\", \"regression\", \"lstm\"],\n  SCORE_WINDOW: 48,       // most recent checked forecasts used to score a model\n  MIN_SAMPLES: 6,         // checked forecasts needed before the score is trusted\n  TIE_TOLERANCE: 0.05,    // within 5 % of the best error, the cheaper model wins\n  SCORE_GRACE_MIN: 40,    // a forecast for 11:00 is checked against the first reading taken 11:00-11:40\n  STALE_HOURS: 6,         // ignore a climate reading that has not been updated for this long\n  // Reading regimes: the model is chosen for the kind of reading the room is showing right now.\n  REGIME: { CHANGE_T: 0.5, CHANGE_H: 3, NEAR_T: 1.0, NEAR_H: 5 },\n\n  // ---------- rooms ----------\n  // limits = the room limits used by the agentic workflow (Generate Anomaly Prompt, SAFETY_BOUNDS).\n  // climate: exact entity first, then any sensor matching the pattern. null = no climate sensor.\n  ROOMS: {\n    kitchen: { id: 1, name: \"Kitchen\", empty_minutes: 30, occupancy: \"binary_sensor.motion_kitchen_motion\",\n      limits: { tMin: 15, tMax: 32, hMin: 30, hMax: 75 },\n      climate: { temp: { entity: \"sensor.lumi_lumi_sensor_ht_kitchen_temperature_2\", pattern: \"^sensor\\\\.lumi_lumi_sensor_ht_kitchen_temperature\" },\n                 hum: { entity: \"sensor.lumi_lumi_sensor_ht_kitchen_humidity_2\", pattern: \"^sensor\\\\.lumi_lumi_sensor_ht_kitchen_humidity\" } } },\n    lab: { id: 2, name: \"Lab\", empty_minutes: 20, occupancy: \"binary_sensor.presence_sensor_fp2_cd17_presence_sensor_1\",\n      limits: { tMin: 18, tMax: 27, hMin: 40, hMax: 60 },\n      // lab: the View Plus sensor only (the Aqara agl02 sensor is in \"Outside environment\" / corridor, not the lab)\n      climate: { temp: { entity: null, pattern: \"^sensor\\\\.view_plus_lab_new.*temperature\" },\n                 hum: { entity: null, pattern: \"^sensor\\\\.view_plus_lab_new.*humidity\" } } },\n    mailroom: { id: 3, name: \"Mailroom\", empty_minutes: 20, occupancy: \"binary_sensor.presence_sensor_fp2_185d_presence_sensor_1\",\n      limits: { tMin: 15, tMax: 30, hMin: 25, hMax: 65 }, climate: null },\n    corridor: { id: null, name: \"Corridor\", empty_minutes: 0, occupancy: null, limits: null, climate: null },\n  },\n\n  // ---------- working hours (local time) ----------\n  WORK: { days: [1, 2, 3, 4, 5], start: \"07:30\", end: \"18:00\", holidays: [] },   // days: 1 = Monday ... 7 = Sunday; holidays: \"YYYY-MM-DD\"\n\n  // ---------- devices the agent may switch OFF ----------\n  // policy empty_room : switched off at any time once its room has been empty for empty_minutes.\n  // policy after_hours: switched off outside working hours, if its room is empty (when the room has a presence\n  //                     sensor) and it is not busy (power below busy_w, when it has a power sensor).\n  // restore: true      : switched back on at the start of the next working day, if the agent switched it off.\n  DEVICES: [\n    { id: \"kitchen_light\", name: \"Kitchen light\", entity: \"light.kitchen_light\", domain: \"light\", room: \"kitchen\", policy: \"empty_room\" },\n    { id: \"lab_light\", name: \"Lab light\", entity: \"switch.lab\", domain: \"switch\", room: \"lab\", policy: \"empty_room\" },\n    { id: \"mailroom_light\", name: \"Mailroom light\", entity: \"switch.mail_room\", domain: \"switch\", room: \"mailroom\", policy: \"empty_room\" },\n    { id: \"tv\", name: \"Corridor TV\", entity: \"switch.screen1_cooridor_plug_switch\", domain: \"switch\", room: \"corridor\", policy: \"after_hours\", restore: true },\n    { id: \"coffee\", name: \"Coffee machine\", entity: \"switch.coffee_machine\", domain: \"switch\", room: \"kitchen\", policy: \"after_hours\",\n      power: \"sensor.coffee_machine_energy_power\", busy_w: 50, restore: true },\n    { id: \"microwave\", name: \"Microwave\", entity: \"switch.smart_plug_tasmota_1\", domain: \"switch\", room: \"kitchen\", policy: \"after_hours\",\n      power: \"sensor.smart_plug_tasmota_1_energy_power\", busy_w: 50, restore: true },\n    { id: \"kettle\", name: \"Kettle\", entity: \"switch.kettle\", domain: \"switch\", room: \"kitchen\", policy: \"after_hours\",\n      power: \"sensor.kettle_energy_power\", busy_w: 50 },\n    { id: \"printer\", name: \"Printer\", entity: \"switch.printer\", domain: \"switch\", room: \"mailroom\", policy: \"after_hours\",\n      power: \"sensor.printer_energy_power\", busy_w: 30, restore: true },\n  ],\n  // Never switched, even if someone adds them to DEVICES by mistake.\n  PROTECTED: [\"switch.smart_plug_kettle\"],                       // water dispenser\n  PROTECTED_PATTERN: \"fridge|refrigerator|freezer|^climate\\\\.|hvac|air_?con|\\\\bac\\\\b|water\",\n\n  // ---------- guardrails ----------\n  MAX_ACTIONS_PER_RUN: 4,\n  MAX_ACTIONS_PER_DEVICE_PER_DAY: 8,\n  RESTORE_WINDOW_MIN: 120, // restoring only happens in the first 2 h of the working day\n  COOLDOWN_MIN: 60,        // after switching a device off, leave it alone for this long\n  OVERRIDE_HOURS: 3,       // if someone switches it back on, respect that for this long\n  OVERRIDE_WINDOW_MIN: 30, // ...when they do it within this many minutes of the agent's action\n  MIN_ON_MINUTES: 15,      // a device someone has just switched on is left alone for at least this long\n  LOG_SIZE: 300,\n\n  ALLOW_TEST_CLOCK: false, // testing only: lets POST {action:\"run\", now:\"...\"} pretend it is another time\n};\n\nconst first = $input.first().json || {};\nconst isWebhook = !!first.headers;\nreturn [{ json: { config: CONFIG, trigger: isWebhook ? \"webhook\" : \"schedule\", body: isWebhook ? (first.body || {}) : {} } }];\n"
+   },
+   "id": "40752539-cc83-5a80-bd40-138ded6ffa81",
+   "name": "Agent Settings",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    300
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// ---------- shared helpers (same block in every agent node) ----------\nconst C = $(\"Agent Settings\").first().json.config;\nconst S = $getWorkflowStaticData(\"global\");\nconst HOUR = 3600e3;\nconst hourKey = (d) => new Date(Math.floor(new Date(d).getTime() / HOUR) * HOUR).toISOString();\nconst isOn = (s) => !!s && [\"on\", \"open\", \"true\", \"detected\", \"occupied\", \"home\"].includes(String(s.state).toLowerCase());\nconst unavailable = (s) => !s || [\"unavailable\", \"unknown\", \"none\", \"\"].includes(String(s.state).toLowerCase());\nconst num = (s) => { if (!s) return null; const v = Number(s.state); return Number.isFinite(v) ? v : null; };\nconst r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);\nconst r2 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);\nconst mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);\nfunction localParts(d) {\n  try {\n    const p = Object.fromEntries(new Intl.DateTimeFormat(\"en-GB\", { timeZone: C.TIMEZONE, year: \"numeric\", month: \"2-digit\", day: \"2-digit\",\n      hour: \"2-digit\", minute: \"2-digit\", weekday: \"short\", hourCycle: \"h23\" }).formatToParts(d).map((x) => [x.type, x.value]));\n    const dow = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[p.weekday];\n    return { date: `${p.year}-${p.month}-${p.day}`, dow, minutes: Number(p.hour) * 60 + Number(p.minute), hm: `${p.hour}:${p.minute}` };\n  } catch (e) {\n    const x = new Date(d.getTime() + C.UTC_OFFSET_H * HOUR);\n    return { date: x.toISOString().slice(0, 10), dow: ((x.getUTCDay() + 6) % 7) + 1, minutes: x.getUTCHours() * 60 + x.getUTCMinutes(), hm: x.toISOString().slice(11, 16) };\n  }\n}\nfunction agentState() {\n  if (!S.aeris) S.aeris = {};\n  const A = S.aeris;\n  A.mode = A.mode || C.DEFAULT_MODE;\n  for (const k of [\"readings\", \"errors\", \"health\", \"lastIssue\", \"lastAgentOff\", \"lastAction\", \"overrides\", \"choice\", \"devices\", \"alertsSent\", \"restoreDue\"]) A[k] = A[k] || {};\n  A.pending = A.pending || []; A.log = A.log || []; A.daily = A.daily || { date: null, counts: {} };\n  return A;\n}\nfunction addLog(A, entry) {\n  const e = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...entry };\n  A.log.unshift(e);\n  if (A.log.length > C.LOG_SIZE) A.log.length = C.LOG_SIZE;\n  return e;\n}\n// Rolling error of one model, optionally only for forecasts issued in a given reading regime.\nfunction modelScore(A, roomKeys, model, v, regime) {\n  let recs = [];\n  for (const rk of roomKeys) recs = recs.concat(((A.errors[rk] || {})[model] || []).filter((e) => !regime || e.regime === regime));\n  recs.sort((a, b) => (a.target < b.target ? 1 : -1));\n  recs = recs.slice(0, C.SCORE_WINDOW);\n  const errs = recs.map((e) => (v === \"temperature\" ? e.et : e.eh)).filter((x) => x != null);\n  return { n: errs.length, mae: errs.length ? mean(errs) : null };\n}\nfunction healthy(A, model) {\n  // Skipped only after failing its last two forecast requests; used again as soon as it answers.\n  const h = A.health[model] || [];\n  if (!h.length || h[h.length - 1].ok) return true;\n  return !(h.length >= 2 && !h[h.length - 2].ok);\n}\n// Choose the model for one room, one variable, at the reading regime the room is in right now.\n//  1) this room, this regime   2) this room, all regimes   3) all rooms, this regime   4) prior order\nfunction chooseModel(A, roomKey, v, regime, available) {\n  const models = Object.keys(C.MODELS).filter((m) => C.MODELS[m].enabled && healthy(A, m) && (!available || available.includes(m)));\n  if (!models.length) return { model: null, basis: \"no model available\", scores: {} };\n  const allRooms = Object.keys(C.ROOMS).filter((k) => C.ROOMS[k].climate);\n  const levels = [\n    { rooms: [roomKey], regime, basis: `${C.ROOMS[roomKey].name.toLowerCase()} · ${regime} readings` },\n    { rooms: [roomKey], regime: null, basis: `${C.ROOMS[roomKey].name.toLowerCase()} · all readings` },\n    { rooms: allRooms, regime, basis: `all rooms · ${regime} readings` },\n  ];\n  for (const L of levels) {\n    const scores = {};\n    for (const m of models) scores[m] = modelScore(A, L.rooms, m, v, L.regime);\n    const ok = models.filter((m) => scores[m].n >= C.MIN_SAMPLES);\n    if (ok.length < Math.min(2, models.length)) continue;\n    const best = Math.min(...ok.map((m) => scores[m].mae));\n    const near = ok.filter((m) => scores[m].mae <= best * (1 + C.TIE_TOLERANCE) + 1e-9).sort((a, b) => C.MODELS[a].cost - C.MODELS[b].cost);\n    const out = {};\n    for (const m of models) out[m] = { n: scores[m].n, mae: r2(scores[m].mae) };\n    return { model: near[0], basis: `lowest recent error (${L.basis})`, scores: out };\n  }\n  const prior = C.PRIOR_ORDER.find((m) => models.includes(m)) || models[0];\n  const out = {};\n  for (const m of models) { const s = modelScore(A, [roomKey], m, v, null); out[m] = { n: s.n, mae: r2(s.mae) }; }\n  return { model: prior, basis: `default order (fewer than ${C.MIN_SAMPLES} checked forecasts so far)`, scores: out };\n}\nfunction regimeOf(room, t, h, prev) {\n  const L = room.limits, R = C.REGIME;\n  if (L && (t > L.tMax - R.NEAR_T || t < L.tMin + R.NEAR_T || h > L.hMax - R.NEAR_H || h < L.hMin + R.NEAR_H)) return \"near_limit\";\n  if (prev && (Math.abs(t - prev.t) >= R.CHANGE_T || Math.abs(h - prev.h) >= R.CHANGE_H)) return \"changing\";\n  return \"steady\";\n}\n// ---------- end of shared helpers ----------\n\n// ===================== AERIS Autonomous Agent · Control =====================\n// Schedule: starts a cycle unless the agent is paused.\n// Webhook (POST, needs the X-AERIS-Key header): {action: \"status\" | \"set_mode\" | \"run\" | \"reset_scores\" | \"reset_all\", mode?: \"live\"|\"dry_run\"|\"off\"}\nlet A = agentState();\nconst st = $(\"Agent Settings\").first().json;\nconst body = st.body || {};\nlet now = new Date();\nif (C.ALLOW_TEST_CLOCK && body.now && Number.isFinite(new Date(body.now).getTime())) now = new Date(body.now);\n\nfunction status(note) {\n  const rooms = {};\n  for (const [rk, room] of Object.entries(C.ROOMS)) {\n    if (!room.climate) continue;\n    const board = {};\n    for (const m of Object.keys(C.MODELS)) {\n      const row = { label: C.MODELS[m].label, enabled: C.MODELS[m].enabled, healthy: healthy(A, m) };\n      for (const v of [\"temperature\", \"humidity\"]) {\n        const all = modelScore(A, [rk], m, v, null);\n        row[v] = { n: all.n, mae: r2(all.mae) };\n        for (const g of [\"steady\", \"changing\", \"near_limit\"]) { const s = modelScore(A, [rk], m, v, g); row[v][g] = { n: s.n, mae: r2(s.mae) }; }\n      }\n      board[m] = row;\n    }\n    rooms[rk] = { name: room.name, reading: A.readings[rk] ? A.readings[rk].slice(-1)[0] || null : null, choice: A.choice[rk] || null, leaderboard: board };\n  }\n  return {\n    ok: true, agent: \"AERIS autonomous agent\", note: note || null, mode: A.mode, now: now.toISOString(), last_run: A.lastRun || null,\n    rooms, devices: A.devices, overrides: A.overrides, pending_forecasts: A.pending.length,\n    log: A.log.slice(0, Number(body.log_limit) || 60),\n    policy: {\n      work_hours: C.WORK, cooldown_min: C.COOLDOWN_MIN, override_hours: C.OVERRIDE_HOURS, max_actions_per_run: C.MAX_ACTIONS_PER_RUN,\n      devices: C.DEVICES.map((d) => ({ id: d.id, name: d.name, room: d.room, policy: d.policy, busy_w: d.busy_w || null })),\n      only_switches_off: true,\n    },\n  };\n}\n\nif (st.trigger === \"schedule\") {\n  if (A.mode === \"off\") { A.lastRun = { at: now.toISOString(), trigger: \"schedule\", skipped: \"agent is off\" }; return [{ json: { run: false, ...status(\"agent is off\") } }]; }\n  return [{ json: { run: true, now: now.toISOString(), trigger: \"schedule\" } }];\n}\n\nconst action = String(body.action || \"status\");\nif (action === \"set_mode\") {\n  const m = String(body.mode || \"\");\n  if (![\"live\", \"dry_run\", \"off\"].includes(m)) return [{ json: { run: false, ok: false, error: 'mode must be \"live\", \"dry_run\" or \"off\"' } }];\n  if (m !== A.mode) { addLog(A, { at: now.toISOString(), type: \"mode\", text: `Mode changed from ${A.mode} to ${m}${body.by ? ` by ${String(body.by).slice(0, 40)}` : \"\"}.` }); A.mode = m; }\n  return [{ json: { run: false, ...status(`mode is now ${m}`) } }];\n}\nif (action === \"reset_scores\") {\n  A.errors = {}; A.pending = []; A.health = {}; A.choice = {};\n  addLog(A, { at: now.toISOString(), type: \"mode\", text: \"Model scores were reset.\" });\n  return [{ json: { run: false, ...status(\"model scores reset\") } }];\n}\nif (action === \"reset_all\") {\n  const mode = A.mode; delete S.aeris; A = agentState(); A.mode = mode;\n  addLog(A, { at: now.toISOString(), type: \"mode\", text: \"Agent memory was cleared (scores, log, overrides).\" });\n  return [{ json: { run: false, ...status(\"agent memory cleared\") } }];\n}\nif (action === \"run\") {\n  if (A.mode === \"off\") return [{ json: { run: false, ...status(\"agent is off - switch it to live or dry_run first\") } }];\n  return [{ json: { run: true, now: now.toISOString(), trigger: \"webhook\" } }];\n}\nreturn [{ json: { run: false, ...status() } }];\n"
+   },
+   "id": "10ca681a-f2dd-5ea3-a464-0d6d523414ad",
+   "name": "Control",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    300
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.run === true }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "4c248e68-4f3a-5bb1-8604-822c85066cf3",
+   "name": "Run Cycle?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    660,
+    300
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Returns the agent status to the dashboard (webhook) or ends a paused scheduled run.\nconst { run, ...rest } = $input.first().json;\nreturn [{ json: rest }];"
+   },
+   "id": "a0ee4e3a-c81d-5b98-af8d-55dea3c824aa",
+   "name": "Reply",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    480
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "state",
+    "operation": "getAll",
+    "returnAll": true
+   },
+   "id": "71303ece-7136-5a0c-ac4c-302209f9d6f4",
+   "name": "Get HA States",
+   "type": "n8n-nodes-base.homeAssistant",
+   "typeVersion": 1,
+   "position": [
+    880,
+    200
+   ],
+   "credentials": {
+    "homeAssistantApi": {
+     "id": "KwSZJCBNBZVt8v0o",
+     "name": "Home Assistant account"
+    }
+   },
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "// ---------- shared helpers (same block in every agent node) ----------\nconst C = $(\"Agent Settings\").first().json.config;\nconst S = $getWorkflowStaticData(\"global\");\nconst HOUR = 3600e3;\nconst hourKey = (d) => new Date(Math.floor(new Date(d).getTime() / HOUR) * HOUR).toISOString();\nconst isOn = (s) => !!s && [\"on\", \"open\", \"true\", \"detected\", \"occupied\", \"home\"].includes(String(s.state).toLowerCase());\nconst unavailable = (s) => !s || [\"unavailable\", \"unknown\", \"none\", \"\"].includes(String(s.state).toLowerCase());\nconst num = (s) => { if (!s) return null; const v = Number(s.state); return Number.isFinite(v) ? v : null; };\nconst r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);\nconst r2 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);\nconst mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);\nfunction localParts(d) {\n  try {\n    const p = Object.fromEntries(new Intl.DateTimeFormat(\"en-GB\", { timeZone: C.TIMEZONE, year: \"numeric\", month: \"2-digit\", day: \"2-digit\",\n      hour: \"2-digit\", minute: \"2-digit\", weekday: \"short\", hourCycle: \"h23\" }).formatToParts(d).map((x) => [x.type, x.value]));\n    const dow = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[p.weekday];\n    return { date: `${p.year}-${p.month}-${p.day}`, dow, minutes: Number(p.hour) * 60 + Number(p.minute), hm: `${p.hour}:${p.minute}` };\n  } catch (e) {\n    const x = new Date(d.getTime() + C.UTC_OFFSET_H * HOUR);\n    return { date: x.toISOString().slice(0, 10), dow: ((x.getUTCDay() + 6) % 7) + 1, minutes: x.getUTCHours() * 60 + x.getUTCMinutes(), hm: x.toISOString().slice(11, 16) };\n  }\n}\nfunction agentState() {\n  if (!S.aeris) S.aeris = {};\n  const A = S.aeris;\n  A.mode = A.mode || C.DEFAULT_MODE;\n  for (const k of [\"readings\", \"errors\", \"health\", \"lastIssue\", \"lastAgentOff\", \"lastAction\", \"overrides\", \"choice\", \"devices\", \"alertsSent\", \"restoreDue\"]) A[k] = A[k] || {};\n  A.pending = A.pending || []; A.log = A.log || []; A.daily = A.daily || { date: null, counts: {} };\n  return A;\n}\nfunction addLog(A, entry) {\n  const e = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...entry };\n  A.log.unshift(e);\n  if (A.log.length > C.LOG_SIZE) A.log.length = C.LOG_SIZE;\n  return e;\n}\n// Rolling error of one model, optionally only for forecasts issued in a given reading regime.\nfunction modelScore(A, roomKeys, model, v, regime) {\n  let recs = [];\n  for (const rk of roomKeys) recs = recs.concat(((A.errors[rk] || {})[model] || []).filter((e) => !regime || e.regime === regime));\n  recs.sort((a, b) => (a.target < b.target ? 1 : -1));\n  recs = recs.slice(0, C.SCORE_WINDOW);\n  const errs = recs.map((e) => (v === \"temperature\" ? e.et : e.eh)).filter((x) => x != null);\n  return { n: errs.length, mae: errs.length ? mean(errs) : null };\n}\nfunction healthy(A, model) {\n  // Skipped only after failing its last two forecast requests; used again as soon as it answers.\n  const h = A.health[model] || [];\n  if (!h.length || h[h.length - 1].ok) return true;\n  return !(h.length >= 2 && !h[h.length - 2].ok);\n}\n// Choose the model for one room, one variable, at the reading regime the room is in right now.\n//  1) this room, this regime   2) this room, all regimes   3) all rooms, this regime   4) prior order\nfunction chooseModel(A, roomKey, v, regime, available) {\n  const models = Object.keys(C.MODELS).filter((m) => C.MODELS[m].enabled && healthy(A, m) && (!available || available.includes(m)));\n  if (!models.length) return { model: null, basis: \"no model available\", scores: {} };\n  const allRooms = Object.keys(C.ROOMS).filter((k) => C.ROOMS[k].climate);\n  const levels = [\n    { rooms: [roomKey], regime, basis: `${C.ROOMS[roomKey].name.toLowerCase()} · ${regime} readings` },\n    { rooms: [roomKey], regime: null, basis: `${C.ROOMS[roomKey].name.toLowerCase()} · all readings` },\n    { rooms: allRooms, regime, basis: `all rooms · ${regime} readings` },\n  ];\n  for (const L of levels) {\n    const scores = {};\n    for (const m of models) scores[m] = modelScore(A, L.rooms, m, v, L.regime);\n    const ok = models.filter((m) => scores[m].n >= C.MIN_SAMPLES);\n    if (ok.length < Math.min(2, models.length)) continue;\n    const best = Math.min(...ok.map((m) => scores[m].mae));\n    const near = ok.filter((m) => scores[m].mae <= best * (1 + C.TIE_TOLERANCE) + 1e-9).sort((a, b) => C.MODELS[a].cost - C.MODELS[b].cost);\n    const out = {};\n    for (const m of models) out[m] = { n: scores[m].n, mae: r2(scores[m].mae) };\n    return { model: near[0], basis: `lowest recent error (${L.basis})`, scores: out };\n  }\n  const prior = C.PRIOR_ORDER.find((m) => models.includes(m)) || models[0];\n  const out = {};\n  for (const m of models) { const s = modelScore(A, [roomKey], m, v, null); out[m] = { n: s.n, mae: r2(s.mae) }; }\n  return { model: prior, basis: `default order (fewer than ${C.MIN_SAMPLES} checked forecasts so far)`, scores: out };\n}\nfunction regimeOf(room, t, h, prev) {\n  const L = room.limits, R = C.REGIME;\n  if (L && (t > L.tMax - R.NEAR_T || t < L.tMin + R.NEAR_T || h > L.hMax - R.NEAR_H || h < L.hMin + R.NEAR_H)) return \"near_limit\";\n  if (prev && (Math.abs(t - prev.t) >= R.CHANGE_T || Math.abs(h - prev.h) >= R.CHANGE_H)) return \"changing\";\n  return \"steady\";\n}\n// ---------- end of shared helpers ----------\n\n// ===================== AERIS Autonomous Agent · Observe & Plan =====================\n// 1. reads the live climate sensors, 2. checks last hour's forecasts against what was actually measured,\n// 3. once per hour, asks every forecasting model for the next hour (scored next hour, so the agent learns\n//    which model to trust for each kind of reading).\nconst A = agentState();\nconst now = new Date($(\"Control\").first().json.now);\n\nconst states = {}; let haError = null;\nfor (const it of $input.all()) {\n  const j = it.json || {};\n  if (j.entity_id) states[j.entity_id] = j;\n  else if (j.error) haError = (j.error && j.error.message) || String(j.error);\n}\nconst haOk = Object.keys(states).length > 0;\n\nfunction sensor(spec) {\n  if (!spec) return null;\n  const fresh = (s) => s && num(s) !== null && (now - new Date(s.last_reported || s.last_updated || s.last_changed || now)) <= C.STALE_HOURS * HOUR;\n  if (spec.entity && fresh(states[spec.entity])) return states[spec.entity];\n  if (!spec.pattern) return null;\n  const re = new RegExp(spec.pattern);\n  const c = Object.values(states).filter((s) => re.test(s.entity_id) && fresh(s));\n  c.sort((a, b) => new Date(b.last_reported || b.last_updated) - new Date(a.last_reported || a.last_updated));\n  return c[0] || null;\n}\n\n// ---------- 1. readings ----------\nconst readings = {};\nfor (const [rk, room] of Object.entries(C.ROOMS)) {\n  if (!room.climate) continue;\n  const ts = sensor(room.climate.temp), hs = sensor(room.climate.hum);\n  const hist = (A.readings[rk] = (A.readings[rk] || []).filter((x) => now - new Date(x.ts) <= 26 * HOUR && new Date(x.ts) <= now));\n  if (!ts || !hs) { readings[rk] = { available: false, reason: !haOk ? \"Home Assistant unreachable\" : \"climate sensor unavailable or stale\" }; continue; }\n  const t = num(ts), h = num(hs);\n  // A room never reuses another room's sensor: same entity, or identical values updated at the same moment = same device.\n  const twin = Object.keys(readings).find((ok) => { const o = readings[ok];\n    return o.available && (o.temp_entity === ts.entity_id || (o.t === r2(t) && o.h === r2(h) && Math.abs(new Date(o.updated) - new Date(ts.last_updated || 0)) < 120e3)); });\n  if (twin) { readings[rk] = { available: false, reason: `same sensor as the ${C.ROOMS[twin].name.toLowerCase()}` }; continue; }\n  // reading closest to one hour ago (between 40 and 100 minutes old) for the rate of change\n  const prev = hist.filter((x) => { const age = now - new Date(x.ts); return age >= 40 * 60e3 && age <= 100 * 60e3; })\n    .sort((a, b) => Math.abs(now - new Date(a.ts) - HOUR) - Math.abs(now - new Date(b.ts) - HOUR))[0] || null;\n  const regime = regimeOf(room, t, h, prev);\n  const rec = { ts: now.toISOString(), t: r2(t), h: r2(h), regime, dt_1h: prev ? r2(t - prev.t) : null, dh_1h: prev ? r2(h - prev.h) : null,\n    temp_entity: ts.entity_id, hum_entity: hs.entity_id, updated: ts.last_updated || null };\n  hist.push(rec);\n  readings[rk] = { available: true, ...rec };\n}\n\n// ---------- 2. score forecasts whose target hour has arrived ----------\nconst scored = [];\nconst keep = [];\nfor (const p of A.pending) {\n  const tgt = new Date(p.target).getTime();\n  if (now.getTime() < tgt) { keep.push(p); continue; }\n  const rd = readings[p.room];\n  if (now.getTime() - tgt <= C.SCORE_GRACE_MIN * 60e3) {\n    if (!rd || !rd.available) { keep.push(p); continue; }          // try again at the next run inside the grace window\n    const e = { target: p.target, regime: p.regime, et: p.t != null ? r2(Math.abs(p.t - rd.t)) : null, eh: p.h != null ? r2(Math.abs(p.h - rd.h)) : null,\n      pred_t: p.t, pred_h: p.h, actual_t: rd.t, actual_h: rd.h };\n    const box = ((A.errors[p.room] = A.errors[p.room] || {})[p.model] = A.errors[p.room][p.model] || []);\n    box.push(e); if (box.length > 200) box.splice(0, box.length - 200);\n    scored.push({ room: p.room, model: p.model, ...e });\n  }\n  // older than the grace window without a reading: dropped\n}\nA.pending = keep;\n\n// ---------- 3. plan this hour's forecasts ----------\nconst thisHour = hourKey(now);\nconst target = new Date(new Date(thisHour).getTime() + HOUR).toISOString();\nconst requests = [];\nif (A.mode !== \"off\") {\n  for (const [rk, room] of Object.entries(C.ROOMS)) {\n    if (!room.climate || !readings[rk] || !readings[rk].available) continue;\n    if (A.lastIssue[rk] === thisHour) continue;\n    A.lastIssue[rk] = thisHour;\n    for (const [m, M] of Object.entries(C.MODELS)) {\n      if (!M.enabled) continue;\n      requests.push({ kind: \"forecast\", model: m, room: rk, room_id: room.id, regime: readings[rk].regime, target,\n        url: `${C.BASE_URL.replace(/\\/$/, \"\")}/${M.path}`, body: { date: target, room_id: room.id } });\n    }\n  }\n}\n\nconst ctx = { now: now.toISOString(), haOk, haError, readings, scored, target };\nif (!requests.length) return [{ json: { kind: \"none\", ctx } }];\nreturn requests.map((r, i) => ({ json: i === 0 ? { ...r, ctx } : r }));\n"
+   },
+   "id": "cc120efc-a12a-5784-8fa8-afc63b4a29db",
+   "name": "Observe & Plan",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.kind === 'forecast' }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "beabd1dd-d809-5ec1-8444-999d56f1de25",
+   "name": "Forecasts Due?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $json.url }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 90000
+    }
+   },
+   "id": "7a05541e-4d59-5d5d-b506-a97255e34449",
+   "name": "Ask Forecast Models",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1540,
+    100
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "aerisDashKey01",
+     "name": "AERIS dashboard key"
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "// ---------- shared helpers (same block in every agent node) ----------\nconst C = $(\"Agent Settings\").first().json.config;\nconst S = $getWorkflowStaticData(\"global\");\nconst HOUR = 3600e3;\nconst hourKey = (d) => new Date(Math.floor(new Date(d).getTime() / HOUR) * HOUR).toISOString();\nconst isOn = (s) => !!s && [\"on\", \"open\", \"true\", \"detected\", \"occupied\", \"home\"].includes(String(s.state).toLowerCase());\nconst unavailable = (s) => !s || [\"unavailable\", \"unknown\", \"none\", \"\"].includes(String(s.state).toLowerCase());\nconst num = (s) => { if (!s) return null; const v = Number(s.state); return Number.isFinite(v) ? v : null; };\nconst r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);\nconst r2 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);\nconst mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);\nfunction localParts(d) {\n  try {\n    const p = Object.fromEntries(new Intl.DateTimeFormat(\"en-GB\", { timeZone: C.TIMEZONE, year: \"numeric\", month: \"2-digit\", day: \"2-digit\",\n      hour: \"2-digit\", minute: \"2-digit\", weekday: \"short\", hourCycle: \"h23\" }).formatToParts(d).map((x) => [x.type, x.value]));\n    const dow = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[p.weekday];\n    return { date: `${p.year}-${p.month}-${p.day}`, dow, minutes: Number(p.hour) * 60 + Number(p.minute), hm: `${p.hour}:${p.minute}` };\n  } catch (e) {\n    const x = new Date(d.getTime() + C.UTC_OFFSET_H * HOUR);\n    return { date: x.toISOString().slice(0, 10), dow: ((x.getUTCDay() + 6) % 7) + 1, minutes: x.getUTCHours() * 60 + x.getUTCMinutes(), hm: x.toISOString().slice(11, 16) };\n  }\n}\nfunction agentState() {\n  if (!S.aeris) S.aeris = {};\n  const A = S.aeris;\n  A.mode = A.mode || C.DEFAULT_MODE;\n  for (const k of [\"readings\", \"errors\", \"health\", \"lastIssue\", \"lastAgentOff\", \"lastAction\", \"overrides\", \"choice\", \"devices\", \"alertsSent\", \"restoreDue\"]) A[k] = A[k] || {};\n  A.pending = A.pending || []; A.log = A.log || []; A.daily = A.daily || { date: null, counts: {} };\n  return A;\n}\nfunction addLog(A, entry) {\n  const e = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...entry };\n  A.log.unshift(e);\n  if (A.log.length > C.LOG_SIZE) A.log.length = C.LOG_SIZE;\n  return e;\n}\n// Rolling error of one model, optionally only for forecasts issued in a given reading regime.\nfunction modelScore(A, roomKeys, model, v, regime) {\n  let recs = [];\n  for (const rk of roomKeys) recs = recs.concat(((A.errors[rk] || {})[model] || []).filter((e) => !regime || e.regime === regime));\n  recs.sort((a, b) => (a.target < b.target ? 1 : -1));\n  recs = recs.slice(0, C.SCORE_WINDOW);\n  const errs = recs.map((e) => (v === \"temperature\" ? e.et : e.eh)).filter((x) => x != null);\n  return { n: errs.length, mae: errs.length ? mean(errs) : null };\n}\nfunction healthy(A, model) {\n  // Skipped only after failing its last two forecast requests; used again as soon as it answers.\n  const h = A.health[model] || [];\n  if (!h.length || h[h.length - 1].ok) return true;\n  return !(h.length >= 2 && !h[h.length - 2].ok);\n}\n// Choose the model for one room, one variable, at the reading regime the room is in right now.\n//  1) this room, this regime   2) this room, all regimes   3) all rooms, this regime   4) prior order\nfunction chooseModel(A, roomKey, v, regime, available) {\n  const models = Object.keys(C.MODELS).filter((m) => C.MODELS[m].enabled && healthy(A, m) && (!available || available.includes(m)));\n  if (!models.length) return { model: null, basis: \"no model available\", scores: {} };\n  const allRooms = Object.keys(C.ROOMS).filter((k) => C.ROOMS[k].climate);\n  const levels = [\n    { rooms: [roomKey], regime, basis: `${C.ROOMS[roomKey].name.toLowerCase()} · ${regime} readings` },\n    { rooms: [roomKey], regime: null, basis: `${C.ROOMS[roomKey].name.toLowerCase()} · all readings` },\n    { rooms: allRooms, regime, basis: `all rooms · ${regime} readings` },\n  ];\n  for (const L of levels) {\n    const scores = {};\n    for (const m of models) scores[m] = modelScore(A, L.rooms, m, v, L.regime);\n    const ok = models.filter((m) => scores[m].n >= C.MIN_SAMPLES);\n    if (ok.length < Math.min(2, models.length)) continue;\n    const best = Math.min(...ok.map((m) => scores[m].mae));\n    const near = ok.filter((m) => scores[m].mae <= best * (1 + C.TIE_TOLERANCE) + 1e-9).sort((a, b) => C.MODELS[a].cost - C.MODELS[b].cost);\n    const out = {};\n    for (const m of models) out[m] = { n: scores[m].n, mae: r2(scores[m].mae) };\n    return { model: near[0], basis: `lowest recent error (${L.basis})`, scores: out };\n  }\n  const prior = C.PRIOR_ORDER.find((m) => models.includes(m)) || models[0];\n  const out = {};\n  for (const m of models) { const s = modelScore(A, [roomKey], m, v, null); out[m] = { n: s.n, mae: r2(s.mae) }; }\n  return { model: prior, basis: `default order (fewer than ${C.MIN_SAMPLES} checked forecasts so far)`, scores: out };\n}\nfunction regimeOf(room, t, h, prev) {\n  const L = room.limits, R = C.REGIME;\n  if (L && (t > L.tMax - R.NEAR_T || t < L.tMin + R.NEAR_T || h > L.hMax - R.NEAR_H || h < L.hMin + R.NEAR_H)) return \"near_limit\";\n  if (prev && (Math.abs(t - prev.t) >= R.CHANGE_T || Math.abs(h - prev.h) >= R.CHANGE_H)) return \"changing\";\n  return \"steady\";\n}\n// ---------- end of shared helpers ----------\n\n// ===================== AERIS Autonomous Agent · Decide & Act =====================\n// Chooses the forecasting model for each room and variable from the current reading, checks the chosen\n// forecast against the room limits, and decides which devices to switch off - with no human in the loop,\n// inside the guardrails set in Agent Settings.\nconst A = agentState();\nconst nm = (d) => d.name.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());   // \"Corridor TV\" -> \"corridor TV\"\nconst plan = $(\"Observe & Plan\").all().map((i) => i.json);\nconst ctx = plan[0].ctx;\nconst now = new Date(ctx.now);\nconst mode = A.mode;\nconst lp = localParts(now);\n\n// ---------- forecasts that came back ----------\nconst fc = {};\nif (plan[0].kind === \"forecast\") {\n  const res = $input.all();\n  const byIdx = {};\n  res.forEach((it, k) => {\n    const pi = Array.isArray(it.pairedItem) ? it.pairedItem[0] : it.pairedItem;\n    const idx = pi && typeof pi.item === \"number\" ? pi.item : k;\n    if (!(idx in byIdx)) byIdx[idx] = it.json || {};\n  });\n  plan.forEach((p, i) => {\n    const d = byIdx[i] || {};\n    const t = Number(d.temperature ?? d.predicted_temperature ?? d.recommended_temperature);\n    const h = Number(d.humidity ?? d.predicted_humidity ?? d.recommended_humidity);\n    const ok = !d.error && Number.isFinite(t) && Number.isFinite(h);\n    const hb = (A.health[p.model] = A.health[p.model] || []);\n    const wasOk = hb.length ? hb[hb.length - 1].ok : true;\n    hb.push({ ok, at: now.toISOString() }); if (hb.length > 10) hb.splice(0, hb.length - 10);\n    if (ok && !wasOk) addLog(A, { at: now.toISOString(), type: \"model_error\", model: p.model, text: `${C.MODELS[p.model].label} is answering again.` });\n    if (!ok) {\n      const msg = d.error ? (d.error.message || JSON.stringify(d.error)).slice(0, 160) : \"no temperature/humidity in the reply\";\n      if (wasOk) addLog(A, { at: now.toISOString(), type: \"model_error\", room: p.room, model: p.model,\n        text: `${C.MODELS[p.model].label} did not return a forecast (${msg}). The agent uses the other models until it answers again.` });\n      return;\n    }\n    (fc[p.room] = fc[p.room] || {})[p.model] = { t: r2(t), h: r2(h), temperature_status: d.temperature_status || d.temperature_anomaly || null,\n      humidity_status: d.humidity_status || d.humidity_anomaly || null, recommendation: d.recommendation ? String(d.recommendation).slice(0, 300) : null };\n    A.pending.push({ room: p.room, model: p.model, target: p.target, regime: p.regime, t: r2(t), h: r2(h), issued: now.toISOString() });\n  });\n}\n\n// ---------- choose a model per room and variable, for the reading the room shows now ----------\nconst alerts = [];\nfor (const [rk, room] of Object.entries(C.ROOMS)) {\n  const rd = ctx.readings[rk];\n  if (!room.climate || !rd || !rd.available) continue;\n  const got = fc[rk] ? Object.keys(fc[rk]) : null;\n  const ch = { at: now.toISOString(), reading: { t: rd.t, h: rd.h, regime: rd.regime, dt_1h: rd.dt_1h, dh_1h: rd.dh_1h } };\n  for (const v of [\"temperature\", \"humidity\"]) {\n    const c = chooseModel(A, rk, v, rd.regime, got);\n    ch[v] = { model: c.model, label: c.model ? C.MODELS[c.model].label : null, basis: c.basis, scores: c.scores };\n    if (got && c.model && fc[rk][c.model]) ch[v].forecast = { target: ctx.target, value: v === \"temperature\" ? fc[rk][c.model].t : fc[rk][c.model].h,\n      status: v === \"temperature\" ? fc[rk][c.model].temperature_status : fc[rk][c.model].humidity_status };\n  }\n  if (got) {\n    // keep the last chosen forecast visible between hourly forecasts\n    ch.forecasts = fc[rk];\n    const prevPick = A.choice[rk] || {};\n    for (const v of [\"temperature\", \"humidity\"]) {\n      if (prevPick[v] && prevPick[v].model && ch[v].model && prevPick[v].model !== ch[v].model)\n        addLog(A, { at: now.toISOString(), type: \"model_switch\", room: rk, text: `${room.name} ${v}: switched from ${C.MODELS[prevPick[v].model].label} to ${ch[v].label} for ${rd.regime.replace(\"_\", \" \")} readings (${ch[v].basis}).` });\n    }\n    A.choice[rk] = ch;\n  } else if (A.choice[rk]) {\n    A.choice[rk].reading = ch.reading;\n    for (const v of [\"temperature\", \"humidity\"]) { A.choice[rk][v] = { ...ch[v], forecast: A.choice[rk][v] && A.choice[rk][v].forecast }; }\n  } else A.choice[rk] = ch;\n\n  // climate check on the chosen forecast (alerts only: the agent does not control HVAC)\n  if (got) {\n    const L = room.limits;\n    const tf = ch.temperature.forecast, hf = ch.humidity.forecast;\n    const issues = [];\n    if (tf && L && (tf.value > L.tMax || tf.value < L.tMin)) issues.push(`temperature ${tf.value} °C is outside the room limits ${L.tMin}-${L.tMax} °C`);\n    else if (tf && /anomaly/i.test(tf.status || \"\")) issues.push(`temperature ${tf.value} °C (${tf.status})`);\n    if (hf && L && (hf.value > L.hMax || hf.value < L.hMin)) issues.push(`humidity ${hf.value} % is outside the room limits ${L.hMin}-${L.hMax} %`);\n    else if (hf && /anomaly/i.test(hf.status || \"\")) issues.push(`humidity ${hf.value} % (${hf.status})`);\n    if (issues.length) {\n      const key = `${rk}|${ctx.target}`;\n      if (!A.alertsSent[key]) {\n        A.alertsSent[key] = true;\n        const e = addLog(A, { at: now.toISOString(), type: \"alert\", room: rk, text: `${room.name}, forecast for ${localParts(new Date(ctx.target)).hm}: ${issues.join(\"; \")}. Chosen models: ${ch.temperature.label} (temperature), ${ch.humidity.label} (humidity).` });\n        alerts.push(e);\n      }\n    }\n  }\n}\nfor (const k of Object.keys(A.alertsSent)) if (now - new Date(k.split(\"|\")[1]) > 6 * HOUR) delete A.alertsSent[k];\n\n// ---------- device decisions ----------\nconst states = {};\nfor (const it of $(\"Get HA States\").all()) { const j = it.json || {}; if (j.entity_id) states[j.entity_id] = j; }\nconst work = C.WORK;\nconst [sh, sm] = work.start.split(\":\").map(Number), [eh, em] = work.end.split(\":\").map(Number);\nconst workingNow = work.days.includes(lp.dow) && !(work.holidays || []).includes(lp.date) && lp.minutes >= sh * 60 + sm && lp.minutes < eh * 60 + em;\nif (A.daily.date !== lp.date) A.daily = { date: lp.date, counts: {} };\nconst protectedRe = new RegExp(C.PROTECTED_PATTERN, \"i\");\n\nfunction occupancy(roomKey) {\n  const room = C.ROOMS[roomKey];\n  if (!room || !room.occupancy) return { known: false, why: \"no presence sensor\" };\n  const s = states[room.occupancy];\n  if (unavailable(s)) return { known: false, why: \"presence sensor unavailable\" };\n  if (isOn(s)) return { known: true, occupied: true };\n  const emptyMin = (now - new Date(s.last_changed || now)) / 60e3;\n  return { known: true, occupied: false, emptyMin: Math.round(emptyMin) };\n}\n\nconst calls = [];\nconst snapshot = {};\nlet budget = C.MAX_ACTIONS_PER_RUN;\nfor (const d of C.DEVICES) {\n  const s = states[d.entity];\n  const row = { name: d.name, room: d.room, policy: d.policy, state: s ? s.state : \"not found\", decision: \"none\", why: \"\" };\n  snapshot[d.id] = row;\n  if (!ctx.haOk) { row.decision = \"skip\"; row.why = \"Home Assistant unreachable\"; continue; }\n  if (C.PROTECTED.includes(d.entity) || protectedRe.test(d.entity) || protectedRe.test(d.id)) { row.decision = \"skip\"; row.why = \"protected device\"; continue; }\n  if (!s) { row.why = \"entity not found in Home Assistant\"; continue; }\n  if (unavailable(s)) { row.why = \"unavailable\"; continue; }\n  const on = isOn(s);\n  const lastOff = A.lastAgentOff[d.entity];\n  if (!on) {\n    // devices the agent switched off after hours are switched back on at the start of the next working day\n    const due = A.restoreDue[d.entity];\n    if (d.restore && due) {\n      if (new Date(s.last_changed) - new Date(due) > 10 * 60e3) { delete A.restoreDue[d.entity]; row.why = \"off (someone used it since; not restored)\"; continue; }\n      if (workingNow && lp.minutes < sh * 60 + sm + C.RESTORE_WINDOW_MIN) {\n        if (budget <= 0) { row.decision = \"hold\"; row.why = \"will switch back on at the next run\"; continue; }\n        budget--; delete A.restoreDue[d.entity]; A.lastAction[d.entity] = now.toISOString();\n        if (mode === \"live\") {\n          const e = addLog(A, { at: now.toISOString(), type: \"action\", device: d.id, entity_id: d.entity, service: `${d.domain}.turn_on`, mode, result: \"sent\",\n            text: `Switched the ${nm(d)} back on for the working day (the agent had switched it off after hours).` });\n          calls.push({ call: true, domain: d.domain, service: \"turn_on\", restore: true, entity_id: d.entity, device_id: d.id, log_id: e.id });\n          row.decision = \"switch_on\"; row.why = \"start of working hours\";\n        } else {\n          addLog(A, { at: now.toISOString(), type: \"dry_run\", device: d.id, entity_id: d.entity, service: `${d.domain}.turn_on`, mode, text: `Would switch the ${nm(d)} back on for the working day (dry run).` });\n          row.decision = \"would_switch_on\"; row.why = \"start of working hours\";\n        }\n        continue;\n      }\n      if (workingNow) delete A.restoreDue[d.entity];   // window missed (agent paused): leave it to people\n      row.why = \"off - the agent switches it back on when working hours start\"; continue;\n    }\n    row.why = \"already off\"; continue;\n  }\n\n  // someone switched it back on after the agent switched it off -> respect that\n  if (lastOff && new Date(s.last_changed) > new Date(lastOff) && new Date(s.last_changed) - new Date(lastOff) > C.OVERRIDE_WINDOW_MIN * 60e3) delete A.lastAgentOff[d.entity];\n  else if (lastOff && new Date(s.last_changed) > new Date(lastOff) && occupancy(d.room).occupied) delete A.lastAgentOff[d.entity];   // someone came in: a normal visit\n  else if (lastOff && new Date(s.last_changed) > new Date(lastOff)) {\n    const until = new Date(new Date(s.last_changed).getTime() + C.OVERRIDE_HOURS * HOUR).toISOString();\n    A.overrides[d.entity] = until; delete A.lastAgentOff[d.entity];\n    addLog(A, { at: now.toISOString(), type: \"override\", device: d.id, text: `${d.name} was switched back on by someone after the agent switched it off. Leaving it alone until ${localParts(new Date(until)).hm}.` });\n  }\n  if (A.overrides[d.entity]) {\n    if (new Date(A.overrides[d.entity]) > now) { row.decision = \"hold\"; row.why = `manual override until ${localParts(new Date(A.overrides[d.entity])).hm}`; continue; }\n    delete A.overrides[d.entity];\n  }\n\n  // policy\n  const onMin = Math.round((now - new Date(s.last_changed || now)) / 60e3);\n  const occ = occupancy(d.room);\n  const roomCfg = C.ROOMS[d.room] || {};\n  let want = false, reason = \"\";\n  if (d.policy === \"empty_room\") {\n    if (!occ.known) { row.why = `on, but ${occ.why} - left alone`; continue; }\n    if (occ.occupied) { row.why = \"on, room occupied\"; continue; }\n    if (occ.emptyMin < roomCfg.empty_minutes) { row.why = `on, room empty for ${occ.emptyMin} min (waits ${roomCfg.empty_minutes})`; continue; }\n    const wait = Math.max(C.MIN_ON_MINUTES, roomCfg.empty_minutes);\n    if (onMin < wait) { row.why = `switched on ${onMin} min ago with nobody detected - waits ${wait} min`; continue; }\n    want = true; reason = `the ${roomCfg.name.toLowerCase()} has been empty for ${occ.emptyMin} min`;\n  } else if (d.policy === \"after_hours\") {\n    if (workingNow) { row.why = \"on, working hours\"; continue; }\n    if (onMin < C.MIN_ON_MINUTES) { row.why = `switched on ${onMin} min ago - waits ${C.MIN_ON_MINUTES} min`; continue; }\n    if (occ.known && occ.occupied) { row.why = \"on after hours, but the room is occupied\"; continue; }\n    if (occ.known && occ.emptyMin < roomCfg.empty_minutes) { row.why = `on after hours, room empty for only ${occ.emptyMin} min`; continue; }\n    const p = d.power ? num(states[d.power]) : null;\n    if (p != null && d.busy_w && p >= d.busy_w) { row.why = `on after hours, but in use (${r1(p)} W)`; continue; }\n    want = true;\n    reason = `it is outside working hours (${lp.hm})${occ.known ? ` and the ${roomCfg.name.toLowerCase()} has been empty for ${occ.emptyMin} min` : \"\"}${p != null ? `; drawing ${r1(p)} W` : \"\"}`;\n  } else { row.why = `unknown policy \"${d.policy}\"`; continue; }\n\n  // guardrails\n  const last = A.lastAction[d.entity];\n  if (last && now - new Date(last) >= 0 && now - new Date(last) < C.COOLDOWN_MIN * 60e3) { row.decision = \"hold\"; row.why = `would switch off (${reason}), cooling down after the last action`; continue; }\n  const count = A.daily.counts[d.entity] || 0;\n  if (count >= C.MAX_ACTIONS_PER_DEVICE_PER_DAY) { row.decision = \"hold\"; row.why = `would switch off, but the daily limit (${C.MAX_ACTIONS_PER_DEVICE_PER_DAY}) is reached`; continue; }\n  if (budget <= 0) { row.decision = \"hold\"; row.why = \"would switch off, next run (per-run limit reached)\"; continue; }\n  budget--;\n  A.lastAction[d.entity] = now.toISOString();\n  A.daily.counts[d.entity] = count + 1;\n\n  if (mode === \"live\") {\n    const e = addLog(A, { at: now.toISOString(), type: \"action\", device: d.id, entity_id: d.entity, service: `${d.domain}.turn_off`, mode, result: \"sent\",\n      text: `Switched off the ${nm(d)}: ${reason}.` });\n    calls.push({ call: true, domain: d.domain, service: \"turn_off\", entity_id: d.entity, device_id: d.id, log_id: e.id, restore_due: !!(d.restore && d.policy === \"after_hours\") });\n    row.decision = \"switch_off\"; row.why = reason;\n  } else {\n    addLog(A, { at: now.toISOString(), type: \"dry_run\", device: d.id, entity_id: d.entity, service: `${d.domain}.turn_off`, mode,\n      text: `Would switch off the ${nm(d)} (dry run): ${reason}.` });\n    row.decision = \"would_switch_off\"; row.why = reason;\n  }\n}\nA.devices = { at: now.toISOString(), working_hours: workingNow, items: snapshot };\n\nconst summary = { ok: true, mode, at: now.toISOString(), local_time: `${lp.date} ${lp.hm}`, working_hours: workingNow, ha_ok: ctx.haOk,\n  readings: ctx.readings, scored: ctx.scored.length, forecasts: fc, choice: A.choice, alerts: alerts.map((a) => a.text),\n  actions: calls.map((c) => `${c.domain}.${c.service} ${c.entity_id}`) };\nif (!calls.length) return [{ json: { call: false, summary } }];\nreturn calls.map((c, i) => ({ json: i === 0 ? { ...c, summary } : c }));\n"
+   },
+   "id": "3ac18c23-ec36-59ff-8cf5-fbc77206faa4",
+   "name": "Decide & Act",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1760,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.call === true && ['light','switch'].includes($json.domain) && ($json.service === 'turn_off' || ($json.service === 'turn_on' && $json.restore === true)) }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "2fd2dcc9-40b8-5327-97ff-53e8388abc51",
+   "name": "Switch Devices?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    1980,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "service",
+    "operation": "call",
+    "domain": "={{ $json.domain }}",
+    "service": "={{ $json.service === 'turn_on' ? 'turn_on' : 'turn_off' }}",
+    "serviceAttributes": {
+     "attributes": [
+      {
+       "name": "entity_id",
+       "value": "={{ $json.entity_id }}"
+      }
+     ]
+    }
+   },
+   "id": "94483cb8-4e4a-5fda-afdf-743d180e7578",
+   "name": "Switch Device (HA)",
+   "type": "n8n-nodes-base.homeAssistant",
+   "typeVersion": 1,
+   "position": [
+    2200,
+    100
+   ],
+   "credentials": {
+    "homeAssistantApi": {
+     "id": "KwSZJCBNBZVt8v0o",
+     "name": "Home Assistant account"
+    }
+   },
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "// ---------- shared helpers (same block in every agent node) ----------\nconst C = $(\"Agent Settings\").first().json.config;\nconst S = $getWorkflowStaticData(\"global\");\nconst HOUR = 3600e3;\nconst hourKey = (d) => new Date(Math.floor(new Date(d).getTime() / HOUR) * HOUR).toISOString();\nconst isOn = (s) => !!s && [\"on\", \"open\", \"true\", \"detected\", \"occupied\", \"home\"].includes(String(s.state).toLowerCase());\nconst unavailable = (s) => !s || [\"unavailable\", \"unknown\", \"none\", \"\"].includes(String(s.state).toLowerCase());\nconst num = (s) => { if (!s) return null; const v = Number(s.state); return Number.isFinite(v) ? v : null; };\nconst r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);\nconst r2 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);\nconst mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);\nfunction localParts(d) {\n  try {\n    const p = Object.fromEntries(new Intl.DateTimeFormat(\"en-GB\", { timeZone: C.TIMEZONE, year: \"numeric\", month: \"2-digit\", day: \"2-digit\",\n      hour: \"2-digit\", minute: \"2-digit\", weekday: \"short\", hourCycle: \"h23\" }).formatToParts(d).map((x) => [x.type, x.value]));\n    const dow = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[p.weekday];\n    return { date: `${p.year}-${p.month}-${p.day}`, dow, minutes: Number(p.hour) * 60 + Number(p.minute), hm: `${p.hour}:${p.minute}` };\n  } catch (e) {\n    const x = new Date(d.getTime() + C.UTC_OFFSET_H * HOUR);\n    return { date: x.toISOString().slice(0, 10), dow: ((x.getUTCDay() + 6) % 7) + 1, minutes: x.getUTCHours() * 60 + x.getUTCMinutes(), hm: x.toISOString().slice(11, 16) };\n  }\n}\nfunction agentState() {\n  if (!S.aeris) S.aeris = {};\n  const A = S.aeris;\n  A.mode = A.mode || C.DEFAULT_MODE;\n  for (const k of [\"readings\", \"errors\", \"health\", \"lastIssue\", \"lastAgentOff\", \"lastAction\", \"overrides\", \"choice\", \"devices\", \"alertsSent\", \"restoreDue\"]) A[k] = A[k] || {};\n  A.pending = A.pending || []; A.log = A.log || []; A.daily = A.daily || { date: null, counts: {} };\n  return A;\n}\nfunction addLog(A, entry) {\n  const e = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...entry };\n  A.log.unshift(e);\n  if (A.log.length > C.LOG_SIZE) A.log.length = C.LOG_SIZE;\n  return e;\n}\n// Rolling error of one model, optionally only for forecasts issued in a given reading regime.\nfunction modelScore(A, roomKeys, model, v, regime) {\n  let recs = [];\n  for (const rk of roomKeys) recs = recs.concat(((A.errors[rk] || {})[model] || []).filter((e) => !regime || e.regime === regime));\n  recs.sort((a, b) => (a.target < b.target ? 1 : -1));\n  recs = recs.slice(0, C.SCORE_WINDOW);\n  const errs = recs.map((e) => (v === \"temperature\" ? e.et : e.eh)).filter((x) => x != null);\n  return { n: errs.length, mae: errs.length ? mean(errs) : null };\n}\nfunction healthy(A, model) {\n  // Skipped only after failing its last two forecast requests; used again as soon as it answers.\n  const h = A.health[model] || [];\n  if (!h.length || h[h.length - 1].ok) return true;\n  return !(h.length >= 2 && !h[h.length - 2].ok);\n}\n// Choose the model for one room, one variable, at the reading regime the room is in right now.\n//  1) this room, this regime   2) this room, all regimes   3) all rooms, this regime   4) prior order\nfunction chooseModel(A, roomKey, v, regime, available) {\n  const models = Object.keys(C.MODELS).filter((m) => C.MODELS[m].enabled && healthy(A, m) && (!available || available.includes(m)));\n  if (!models.length) return { model: null, basis: \"no model available\", scores: {} };\n  const allRooms = Object.keys(C.ROOMS).filter((k) => C.ROOMS[k].climate);\n  const levels = [\n    { rooms: [roomKey], regime, basis: `${C.ROOMS[roomKey].name.toLowerCase()} · ${regime} readings` },\n    { rooms: [roomKey], regime: null, basis: `${C.ROOMS[roomKey].name.toLowerCase()} · all readings` },\n    { rooms: allRooms, regime, basis: `all rooms · ${regime} readings` },\n  ];\n  for (const L of levels) {\n    const scores = {};\n    for (const m of models) scores[m] = modelScore(A, L.rooms, m, v, L.regime);\n    const ok = models.filter((m) => scores[m].n >= C.MIN_SAMPLES);\n    if (ok.length < Math.min(2, models.length)) continue;\n    const best = Math.min(...ok.map((m) => scores[m].mae));\n    const near = ok.filter((m) => scores[m].mae <= best * (1 + C.TIE_TOLERANCE) + 1e-9).sort((a, b) => C.MODELS[a].cost - C.MODELS[b].cost);\n    const out = {};\n    for (const m of models) out[m] = { n: scores[m].n, mae: r2(scores[m].mae) };\n    return { model: near[0], basis: `lowest recent error (${L.basis})`, scores: out };\n  }\n  const prior = C.PRIOR_ORDER.find((m) => models.includes(m)) || models[0];\n  const out = {};\n  for (const m of models) { const s = modelScore(A, [roomKey], m, v, null); out[m] = { n: s.n, mae: r2(s.mae) }; }\n  return { model: prior, basis: `default order (fewer than ${C.MIN_SAMPLES} checked forecasts so far)`, scores: out };\n}\nfunction regimeOf(room, t, h, prev) {\n  const L = room.limits, R = C.REGIME;\n  if (L && (t > L.tMax - R.NEAR_T || t < L.tMin + R.NEAR_T || h > L.hMax - R.NEAR_H || h < L.hMin + R.NEAR_H)) return \"near_limit\";\n  if (prev && (Math.abs(t - prev.t) >= R.CHANGE_T || Math.abs(h - prev.h) >= R.CHANGE_H)) return \"changing\";\n  return \"steady\";\n}\n// ---------- end of shared helpers ----------\n\n// ===================== AERIS Autonomous Agent · Record Results =====================\n// Writes the outcome of each Home Assistant call into the audit log and returns the run summary.\nconst A = agentState();\nconst dec = $(\"Decide & Act\").all().map((i) => i.json);\nconst summary = dec[0].summary;\nconst calls = dec.filter((j) => j.call);\nconst failed = {};\nif (calls.length) {\n  $input.all().forEach((it, k) => {\n    const j = it.json || {};\n    if (!j.error) return;\n    const pi = Array.isArray(it.pairedItem) ? it.pairedItem[0] : it.pairedItem;\n    const idx = pi && typeof pi.item === \"number\" ? pi.item : k;\n    failed[idx] = (j.error.message || String(j.error)).slice(0, 200);\n  });\n}\nconst results = calls.map((c, i) => {\n  const entry = A.log.find((e) => e.id === c.log_id);\n  const ok = !(i in failed);\n  if (entry) entry.result = ok ? \"done\" : `failed: ${failed[i]}`;\n  if (ok && c.service === \"turn_off\") { A.lastAgentOff[c.entity_id] = summary.at; if (c.restore_due) A.restoreDue[c.entity_id] = summary.at; }\n  if (ok && c.service === \"turn_on\") delete A.lastAgentOff[c.entity_id];\n  return { device: c.device_id, entity_id: c.entity_id, service: c.service, result: ok ? \"done\" : `failed: ${failed[i]}` };\n});\nA.lastRun = { at: summary.at, local_time: summary.local_time, mode: summary.mode, ha_ok: summary.ha_ok, forecasts_checked: summary.scored,\n  actions: results, alerts: summary.alerts.length };\nreturn [{ json: { ...summary, actions: results } }];\n"
+   },
+   "id": "ba131fed-c650-5994-8d8e-9859783ec1a7",
+   "name": "Record Results",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2420,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## AERIS Autonomous Agent\nEvery 15 min: reads Home Assistant → checks last hour's forecasts against the real readings → once an hour asks Regression, LSTM and Agentic AI for the next hour → **chooses the model with the lowest recent error for the kind of reading the room shows now** (steady / changing / near a limit) → alerts if the chosen forecast leaves the room limits → **switches off** lights in empty rooms and idle appliances after hours, without asking (and switches the TV, coffee machine and printer back on at the start of the working day if it switched them off).\n\nGuardrails (edit in **Agent Settings**): switches OFF only (except that morning restore) · allow-listed devices only · never fridge, water dispenser or HVAC · waits until the room has been empty for 20–30 min · 60 min cooldown · daily limits · backs off for 3 h when someone switches a device back on · mode live / dry_run / off from the dashboard.\n\nControl: POST /webhook/autonomous with header X-AERIS-Key, body {\"action\":\"status\"} or {\"action\":\"set_mode\",\"mode\":\"dry_run\"}.",
+    "height": 330,
+    "width": 620,
+    "color": 4
+   },
+   "id": "5ca38eab-9c3e-57f8-b30a-0a352fa0b859",
+   "name": "Sticky Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    200,
+    -200
+   ]
+  }
+ ],
+ "connections": {
+  "Every 15 Minutes": {
+   "main": [
+    [
+     {
+      "node": "Agent Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Agent Control Webhook": {
+   "main": [
+    [
+     {
+      "node": "Agent Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Agent Settings": {
+   "main": [
+    [
+     {
+      "node": "Control",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Control": {
+   "main": [
+    [
+     {
+      "node": "Run Cycle?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run Cycle?": {
+   "main": [
+    [
+     {
+      "node": "Get HA States",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Reply",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Get HA States": {
+   "main": [
+    [
+     {
+      "node": "Observe & Plan",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Observe & Plan": {
+   "main": [
+    [
+     {
+      "node": "Forecasts Due?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Forecasts Due?": {
+   "main": [
+    [
+     {
+      "node": "Ask Forecast Models",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Decide & Act",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ask Forecast Models": {
+   "main": [
+    [
+     {
+      "node": "Decide & Act",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Decide & Act": {
+   "main": [
+    [
+     {
+      "node": "Switch Devices?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Switch Devices?": {
+   "main": [
+    [
+     {
+      "node": "Switch Device (HA)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Record Results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Switch Device (HA)": {
+   "main": [
+    [
+     {
+      "node": "Record Results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "timezone": "Asia/Dubai"
+ },
+ "pinData": {},
+ "tags": []
+}
